@@ -1,0 +1,1484 @@
+        let myUserId = null;
+        const SUPABASE_URL = 'https://ddmqdxcxukcylafkgyxb.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_RJdWsL2MA1uJ9ZdyXdso-w_GQW2Cbol';
+
+        let supabaseClient = null;
+        let map = null;
+        let markersGroup = null;
+        let tempMarker = null;
+        
+        let streetLayer = null;
+        let esriHybridLayer = null;
+        let currentTileLayer = null; 
+        let isSatellite = false; 
+        
+        let isDarkTheme = true;
+        let allMarkersData = []; 
+        let lastSubmitTime = 0;   
+        let markerInstances = {};  
+
+        let heatLayer = null;
+        let isHeatmapActive = false;
+
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str.replace(/[&<>'"]/g, function(tag) {
+                const charsToReplace = {
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    "'": '&#39;',
+                    '"': '&quot;'
+                };
+                return charsToReplace[tag] || tag;
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            initMap();
+            await initSupabase();
+            await loadMarkers();
+        });
+
+            async function initSupabase() {
+                if (SUPABASE_ANON_KEY === 'INSERT_YOUR_PUBLISHABLE_KEY_HERE' || !SUPABASE_ANON_KEY) {
+                    showToast('Insert your Supabase Anon Key in the code!', 'error');
+                    return;
+                }
+
+                try {
+                    supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                    
+                    const { data: { session } } = await supabaseClient.auth.getSession();
+                    if (!session) {
+                        const { data, error } = await supabaseClient.auth.signInAnonymously();
+                        if (error) throw error;
+                        myUserId = data.user.id;
+                    } else {
+                        myUserId = session.user.id;
+                    }
+                    
+                } catch (err) {
+                    console.error("Supabase init/auth error:", err);
+                    showToast('Database initialization error', 'error');
+                }
+            }
+
+        function initMap() {
+                const base = window.loveMapBase;
+                if (!base) {
+                    throw new Error("Could not initialize the map");
+                }
+
+                map = base.map;
+                streetLayer = base.streetLayer;
+                currentTileLayer = streetLayer;
+
+                esriHybridLayer = L.layerGroup([
+                    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                        attribution: '&copy; Esri',
+                        maxZoom: 19
+                    }),
+                    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+                        maxZoom: 19
+                    })
+                ]);
+
+                const MapTypeControl = L.Control.extend({
+                    options: { position: 'bottomleft' },
+                    onAdd: function(map) {
+                        const container = L.DomUtil.create('div', 'map-type-toggle leaflet-bar leaflet-control');
+                        
+                        container.style.backgroundImage = "url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/4/5/8')"; 
+                        container.title = "Switch to Satellite";
+                        
+                        const label = L.DomUtil.create('div', 'map-type-label', container);
+                        label.innerHTML = 'Satellite';
+
+                        L.DomEvent.disableClickPropagation(container);
+                        L.DomEvent.disableScrollPropagation(container);
+
+                        container.onclick = function(e) {
+                            e.stopPropagation();
+                            toggleMapType(container, label);
+                        };
+
+                        return container;
+                    }
+                });
+                map.addControl(new MapTypeControl());
+
+                markersGroup = L.markerClusterGroup({
+                    maxClusterRadius: 60,
+                    spiderfyOnMaxZoom: true,
+                    showCoverageOnHover: false,
+                    zoomToBoundsOnClick: true
+                }).addTo(map);
+
+            map.on('click', onMapClick);
+            
+            (async function locateUserSilently() {
+                const urlParams = new URLSearchParams(window.location.search);
+                if (urlParams.get('marker')) return; 
+
+                const providers = [
+                    async () => {
+                        const res = await fetch('https://get.geojs.io/v1/ip/geo.json');
+                        if (!res.ok) throw new Error(`GeoJS HTTP error: ${res.status}`);
+                        const data = await res.json();
+                        if (data.latitude && data.longitude) {
+                            return [parseFloat(data.latitude), parseFloat(data.longitude)];
+                        }
+                        throw new Error('GeoJS missing coordinates');
+                    },
+                    async () => {
+                        const res = await fetch('https://ipinfo.io/json');
+                        if (!res.ok) throw new Error(`IPinfo HTTP error: ${res.status}`);
+                        const data = await res.json();
+                        if (data.loc) {
+                            const [lat, lon] = data.loc.split(',');
+                            return [parseFloat(lat), parseFloat(lon)];
+                        }
+                        throw new Error('IPinfo missing coordinates');
+                    },
+                    async () => {
+                        const res = await fetch('https://freeipapi.com/api/json');
+                        if (!res.ok) throw new Error(`FreeIPAPI HTTP error: ${res.status}`);
+                        const data = await res.json();
+                        if (data.latitude && data.longitude) {
+                            return [parseFloat(data.latitude), parseFloat(data.longitude)];
+                        }
+                        throw new Error('FreeIPAPI missing coordinates');
+                    }
+                ];
+
+                for (const getCoords of providers) {
+                    try {
+                        const coords = await getCoords();
+                        if (coords) {
+                            map.setView(coords, 12, { animate: false });
+                            return;
+                        }
+                    } catch (err) {
+                        console.warn('IP Geolocation fallback:', err.message);
+                    }
+                }
+            })();
+
+            if (L.Control && L.Control.geocoder) {
+                const geocoder = L.Control.geocoder({
+                    geocoder: L.Control.Geocoder.photon(),
+                    position: 'topleft',
+                    defaultMarkGeocode: false,
+                    placeholder: "Enter address or place...",
+                    errorMessage: "Nothing found",
+                    suggestMinLength: 2, 
+                    suggestTimeout: 300,
+                    collapsed: false
+                })
+                .on('markgeocode', function(e) {
+                    const bbox = e.geocode.bbox;
+                    map.flyToBounds(bbox, { duration: 1.5, easeLinearity: 0.25 });
+                    showToast(`Found: ${e.geocode.name.split(',')[0]}`, 'success');
+                })
+                .addTo(map);
+
+                const geocoderContainer = geocoder.getContainer();
+                const input = geocoderContainer.querySelector('input');
+                const form = geocoderContainer.querySelector('.leaflet-control-geocoder-form') || geocoderContainer.querySelector('form');
+
+                if (input && form) {
+                    const clearBtn = document.createElement('span');
+                    clearBtn.className = 'geocoder-clear-btn';
+                    clearBtn.innerHTML = '&times;';
+                    form.appendChild(clearBtn);
+
+                    input.addEventListener('input', () => {
+                        clearBtn.style.display = input.value.length > 0 ? 'block' : 'none';
+                    });
+
+                    clearBtn.addEventListener('click', () => {
+                        input.value = '';
+                        clearBtn.style.display = 'none';
+                        
+                        const alts = geocoderContainer.querySelector('.leaflet-control-geocoder-alternatives');
+                        if (alts) {
+                            alts.innerHTML = '';
+                        }
+                        
+                        input.focus();
+                    });
+                }
+
+                L.control.zoom({ position: 'bottomright' }).addTo(map);
+            }
+
+            const FilterControl = L.Control.extend({
+                options: { position: 'topleft' },
+                onAdd: function (map) {
+                    const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control relative');
+                    
+                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    btn.innerHTML = '<i class="fa-solid fa-filter text-lg"></i>';
+                    btn.title = "Filter Markers";
+
+                    const panel = L.DomUtil.create('div', 'filter-panel hidden custom-scrollbar text-sm', container);
+                    
+                    L.DomEvent.disableClickPropagation(container);
+                    L.DomEvent.disableScrollPropagation(container);
+
+                    panel.innerHTML = `
+                        <div class="mb-4">
+                            <div class="flex justify-between items-center mb-2">
+                                <h4 class="font-bold text-rose-500"><i class="fa-solid fa-location-dot"></i> Places</h4>
+                                <button class="text-xs text-gray-400 hover:text-rose-400 underline" onclick="clearFilters('filter-place')">Clear</button>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="home" class="filter-place text-rose-600 rounded bg-gray-700 border-gray-600"> 🏡 Home</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="hotel" class="filter-place text-rose-600 rounded bg-gray-700 border-gray-600"> 🏨 Hotel</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="outdoor" class="filter-place text-rose-600 rounded bg-gray-700 border-gray-600"> 🌳 Outdoor</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="car" class="filter-place text-rose-600 rounded bg-gray-700 border-gray-600"> 🚗 Car</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="other" class="filter-place text-rose-600 rounded bg-gray-700 border-gray-600"> 📍 Other</label>
+                            </div>
+                        </div>
+                        <div class="border-t border-gray-700/50 my-3"></div>
+
+                        <div class="mb-4">
+                            <div class="flex justify-between items-center mb-2">
+                                <h4 class="font-bold text-rose-500"><i class="fa-solid fa-clock"></i> Time of Day</h4>
+                                <button class="text-xs text-gray-400 hover:text-rose-400 underline" onclick="clearFilters('filter-when')">Clear</button>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="day" class="filter-when text-rose-600 rounded"> ☀️ Day</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="night" class="filter-when text-rose-600 rounded"> 🌙 Night</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="sunset" class="filter-when text-rose-600 rounded"> 🌅 Sunset</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="dawn" class="filter-when text-rose-600 rounded"> 🌄 Dawn</label>
+                            </div>
+                        </div>
+                        <div class="border-t border-gray-700/50 my-3"></div>
+
+                        <div class="mb-4">
+                            <div class="flex justify-between items-center mb-2">
+                                <h4 class="font-bold text-rose-500"><i class="fa-solid fa-tags"></i> Atmosphere</h4>
+                                <button class="text-xs text-gray-400 hover:text-rose-400 underline" onclick="clearFilters('filter-atmosphere')">Clear</button>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="romantic" class="filter-atmosphere text-rose-600 rounded"> ❤️ Romantic</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="extreme" class="filter-atmosphere text-rose-600 rounded"> 🔥 Extreme</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="cozy" class="filter-atmosphere text-rose-600 rounded"> 🧸 Cozy</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="adventure" class="filter-atmosphere text-rose-600 rounded"> 🧭 Adventure</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="spontaneous" class="filter-atmosphere text-rose-600 rounded"> ⚡ Spontaneous</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="unusual" class="filter-atmosphere text-rose-600 rounded"> ✨ Unusual</label>
+                            </div>
+                        </div>
+                        <div class="border-t border-gray-700/50 my-3"></div>
+
+                        <div>
+                            <div class="flex justify-between items-center mb-2">
+                                <h4 class="font-bold text-rose-500"><i class="fa-solid fa-heart"></i> Poses</h4>
+                                <button class="text-xs text-gray-400 hover:text-rose-400 underline" onclick="clearFilters('filter-pose')">Clear</button>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="missionary" class="filter-pose text-rose-600 rounded"> 🤸‍♂️ Missionary</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="cowgirl" class="filter-pose text-rose-600 rounded"> 🏇 Cowgirl</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="doggystyle" class="filter-pose text-rose-600 rounded"> 🐕 Doggy style</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="spooning" class="filter-pose text-rose-600 rounded"> 🥄 Spooning</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="standing" class="filter-pose text-rose-600 rounded"> 🚶‍♂️ Standing</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="face-to-face" class="filter-pose text-rose-600 rounded"> 🫂 Face-to-face</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="experiments" class="filter-pose text-rose-600 rounded"> 🧪 Experiments</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="toys" class="filter-pose text-rose-600 rounded"> 🪄 Toys</label>
+                            </div>
+                        </div>
+                        <div class="filters-actions mt-4 border-t border-gray-700/50 pt-4">
+                            <button type="button" onclick="clearAllFilters()" class="w-full bg-gray-800 hover:bg-rose-600 border border-gray-600 hover:border-rose-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md text-sm">
+                                Clear filters
+                            </button>
+                        </div>
+                    `;
+
+                    btn.onclick = function () {
+                        panel.classList.toggle('hidden');
+                        btn.classList.toggle('active');
+                    };
+
+                    setTimeout(() => {
+                        const checkboxes = panel.querySelectorAll('input[type="checkbox"]');
+                        checkboxes.forEach(cb => {
+                            cb.addEventListener('change', applyFilters);
+                        });
+                    }, 0);
+
+                    return container;
+                }
+            });
+
+            const LocateControl = L.Control.extend({
+                options: { position: 'bottomright' },
+                onAdd: function (map) {
+                    const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control');
+                    
+                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
+                    btn.title = "Find my exact location";
+
+                    L.DomEvent.disableClickPropagation(container);
+
+                    btn.onclick = function (e) {
+                        L.DomEvent.stopPropagation(e);
+                        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-lg"></i>';
+                        
+                        if (navigator.geolocation) {
+                            navigator.geolocation.getCurrentPosition(
+                                (position) => {
+                                    map.flyTo([position.coords.latitude, position.coords.longitude], 16, { duration: 1.5 });
+                                    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg text-rose-500"></i>';
+                                    showToast('Location found!', 'success');
+                                },
+                                (error) => {
+                                    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
+                                    showToast('Location access denied.', 'error');
+                                }
+                            );
+                        } else {
+                            btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
+                            showToast('Geolocation is not supported.', 'error');
+                        }
+                    };
+
+                    return container;
+                }
+            });
+            map.addControl(new LocateControl());
+
+            const viewedMarkers = new Set();
+            const pendingMarkerViews = new Set();
+
+            map.on('popupopen', async function(e) {
+                const marker = e.popup._source;
+                const data = marker && marker.options.markerData;
+                if (!data || data.id == null || !supabaseClient) return;
+
+                if (!Array.isArray(data.reactions)) {
+    marker.options.detailsFailed = false;
+    e.popup.update();
+
+    try {
+        if (!data.detailsRequest) {
+            data.detailsRequest = supabaseClient
+                .from('love_markers')
+                .select('comment,user_id,views,reactions:marker_reactions(id,user_id,reaction)')
+                .eq('id', data.id)
+                .abortSignal(AbortSignal.timeout(12000))
+                .single()
+                .then(({ data: details, error }) => {
+                    if (error) throw error;
+
+                    Object.assign(data, details, {
+                        reactions: details.reactions || []
+                    });
+                })
+                .finally(() => {
+                    delete data.detailsRequest;
+                });
+        }
+
+        await data.detailsRequest;
+    } catch (error) {
+        marker.options.detailsFailed = true;
+        console.warn('Could not load marker details', error);
+        if (marker.isPopupOpen()) e.popup.update();
+        return;
+    }
+
+    if (!marker.isPopupOpen()) return;
+    e.popup.update();
+}
+                const markerId = String(data.id);
+                const storageKey = 'lovemap:viewed:' + markerId;
+
+                function updateCounter() {
+                    const element = e.popup.getElement()
+                        ?.querySelector('[id^="views-count-"]');
+
+                    if (element) {
+                        element.textContent = String(data.views ?? 0);
+                    }
+                }
+
+                updateCounter();
+
+                let alreadyViewed = viewedMarkers.has(markerId);
+
+                try {
+                    alreadyViewed = alreadyViewed
+                        || sessionStorage.getItem(storageKey) === '1';
+                } catch (err) {
+                    console.warn('Session storage unavailable:', err);
+                }
+
+                if (alreadyViewed || pendingMarkerViews.has(markerId)) return;
+
+                pendingMarkerViews.add(markerId);
+
+                try {
+                    const { error } = await supabaseClient.rpc(
+                        'increment_marker_views',
+                        { marker_id: data.id }
+                    );
+
+                    if (error) throw error;
+
+                    viewedMarkers.add(markerId);
+
+                    try {
+                        sessionStorage.setItem(storageKey, '1');
+                    } catch (err) {
+                        console.warn('Session storage unavailable:', err);
+                    }
+
+                    const { data: savedMarker, error: readError } = await supabaseClient
+                        .from('love_markers')
+                        .select('views')
+                        .eq('id', data.id)
+                        .single();
+
+                    if (readError) throw readError;
+
+                    data.views = savedMarker.views ?? 0;
+                    updateCounter();
+                } catch (err) {
+                    console.error('View counter error:', err);
+                } finally {
+                    pendingMarkerViews.delete(markerId);
+                }
+            });
+
+            const HeatmapControl = L.Control.extend({
+                options: { position: 'topleft' },
+                onAdd: function (map) {
+                    const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control mt-2');
+                    
+                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    btn.innerHTML = '<i class="fa-solid fa-fire text-lg"></i>';
+                    btn.title = "Toggle Heatmap (Hot Spots)";
+
+                    L.DomEvent.disableClickPropagation(container);
+
+                    btn.onclick = function (e) {
+                        L.DomEvent.stopPropagation(e);
+                        toggleHeatmap(btn);
+                    };
+
+                    return container;
+                }
+            });
+            map.addControl(new HeatmapControl());
+            map.addControl(new FilterControl());
+
+            map.on('zoomend', () => {
+                if (heatLayer && isHeatmapActive) {
+                    const currentZoom = map.getZoom();
+                    const isMobile = window.innerWidth <= 768;
+
+                    if (isMobile) {
+                        if (currentZoom >= 13) {
+                            heatLayer.setOptions({
+                                radius: 18,
+                                blur: 8,
+                                minOpacity: 0.65
+                            });
+                        } else {
+                            heatLayer.setOptions({
+                                radius: 22,
+                                blur: 12,
+                                minOpacity: 0.55
+                            });
+                        }
+                    }
+                }
+            });
+        }
+
+        function toggleTheme() {
+            isDarkTheme = !isDarkTheme;
+            document.body.classList.toggle('light-theme', !isDarkTheme);
+
+            const icon = document.getElementById('theme-toggle-icon');
+            const text = document.getElementById('theme-toggle-text');
+
+            if (isDarkTheme) {
+                icon.className = "fa-solid fa-sun text-amber-400 text-sm";
+                text.textContent = "Light Theme";
+            } else {
+                icon.className = "fa-solid fa-moon text-indigo-700 text-sm font-bold";
+                text.textContent = "Dark Theme";
+            }
+
+            streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                maxZoom: 19,
+                className: 'osm-dark-tiles'
+            });
+
+            if (!isSatellite) {
+                map.removeLayer(currentTileLayer);
+                currentTileLayer = streetLayer;
+                map.addLayer(currentTileLayer);
+            } else {
+                const mapToggleBtn = document.querySelector('.map-type-toggle');
+                if (mapToggleBtn) {
+                    const themeTile = isDarkTheme 
+                        ? "url('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/4/5/8')" 
+                        : "url('https://tile.openstreetmap.org/4/8/5.png')";
+                    mapToggleBtn.style.backgroundImage = themeTile;
+                }
+            }
+        }
+
+        function toggleMapType(container, label) {
+            isSatellite = !isSatellite;
+            map.removeLayer(currentTileLayer);
+
+            if (isSatellite) {
+                currentTileLayer = esriHybridLayer;
+                    const themeTile = isDarkTheme 
+                        ? "url('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/4/5/8')" 
+                        : "url('https://tile.openstreetmap.org/4/8/5.png')";
+                container.style.backgroundImage = themeTile;
+                label.innerHTML = 'Map';
+                container.title = "Switch to Street Map";
+            } else {
+                currentTileLayer = streetLayer;
+                container.style.backgroundImage = "url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/4/5/8')";
+                label.innerHTML = 'Satellite';
+                container.title = "Switch to Satellite";
+            }
+            
+            map.addLayer(currentTileLayer);
+            
+            if (isHeatmapActive && heatLayer) {
+                heatLayer.bringToFront();
+            }
+        }
+
+        function onMapClick(e) {
+            const alts = document.querySelector('.leaflet-control-geocoder-alternatives');
+            if (alts && alts.innerHTML.trim() !== '') {
+                alts.innerHTML = '';
+                const input = document.querySelector('.leaflet-control-geocoder-form input');
+                if (input) {
+                    input.blur();
+                }
+                return; 
+            }
+
+            const openPalettes = Array.from(document.querySelectorAll('[id^="palette-"]')).filter(p => p.style.display !== 'none');
+            if (openPalettes.length > 0) {
+                openPalettes.forEach(p => p.style.display = 'none');
+                return; 
+            }
+
+            const openPopup = document.querySelector('.leaflet-popup');
+            if (openPopup) {
+                map.closePopup();
+                return;
+            }
+
+            const { lat, lng } = e.latlng;
+
+            if (tempMarker) {
+                map.removeLayer(tempMarker);
+            }
+
+            const heartIcon = L.divIcon({
+                html: `<div class="text-rose-500 text-3xl filter drop-shadow-[0_2px_5px_rgba(0,0,0,0.5)]"><i class="fa-solid fa-heart-circle-plus"></i></div>`,
+                className: 'custom-div-icon',
+                iconSize: [30, 30],
+                iconAnchor: [15, 30]
+            });
+
+            tempMarker = L.marker([lat, lng], { icon: heartIcon }).addTo(map);
+
+            document.getElementById('form-lat').value = lat;
+            document.getElementById('form-lon').value = lng;
+            document.getElementById('marker-form').reset();
+
+            openAddPanel();
+        }
+
+        function openAddPanel() {
+            const panel = document.getElementById('add-marker-panel');
+            panel.classList.remove('translate-x-[120%]');
+        }
+
+        function closeAddPanel() {
+            const panel = document.getElementById('add-marker-panel');
+            panel.classList.add('translate-x-[120%]');
+            if (tempMarker) {
+                map.removeLayer(tempMarker);
+                tempMarker = null;
+            }
+        }
+
+        let lastLoadedId = null;
+        let pageSize = 100;
+let loadingMarkers = false;
+let allMarkerPagesLoaded = false;
+let linkedMarkerOpened = false;
+
+let retryTimer = null;
+let retryDelay = 3000;
+let retryPending = false;
+
+function resumeMarkerLoad() {
+    if (retryPending && !document.hidden && navigator.onLine) {
+        loadMarkers();
+    }
+}
+
+window.addEventListener("online", resumeMarkerLoad);
+document.addEventListener("visibilitychange", resumeMarkerLoad);
+
+async function loadMarkers() {
+    if (loadingMarkers || allMarkerPagesLoaded) return;
+
+        clearTimeout(retryTimer);
+    retryPending = false;
+    let canRetry = false;
+
+    const box = document.getElementById("map-load-status");
+    const text = document.getElementById("map-load-text");
+    const button = document.getElementById("map-load-more");
+
+    loadingMarkers = true;
+    button.hidden = true;
+    button.onclick = loadMarkers;
+
+    try {
+        if (!supabaseClient || !markersGroup) {
+            throw new Error("The map data connection is not ready");
+        }
+
+        while (true) {
+            text.textContent = allMarkersData.length
+                ? `Markers loaded: ${allMarkersData.length} · loading more…`
+                : "Map ready · loading markers…";
+
+            let query = supabaseClient
+                .from("love_markers")
+                .select("id,lat,lon,place_type,when_type,poses,comment,user_id,views,reactions:marker_reactions(id,user_id,reaction)")
+                .order("id", { ascending: true })
+                .limit(pageSize);
+
+            if (lastLoadedId !== null) {
+                query = query.gt("id", lastLoadedId);
+            }
+
+            const signal = AbortSignal.timeout(12000);
+            let result;
+
+            try {
+                result = await query.abortSignal(signal);
+            } catch (error) {
+                canRetry = signal.aborted || error instanceof TypeError;
+                throw error;
+            }
+
+            if (result.error) {
+                const status = result.status;
+                canRetry = signal.aborted || status === 0 || status === 408 ||
+                    status === 429 || status >= 500;
+                throw result.error;
+            }
+
+            retryDelay = 3000;
+            const page = result.data || [];
+
+            const known = new Set(allMarkersData.map(item => String(item.id)));
+            for (const row of page) {
+                if (!known.has(String(row.id))) allMarkersData.push(row);
+            }
+
+            applyFilters();
+
+            const base = window.loveMapBase;
+            if (!base.previewFinished) {
+                base.previewFinished = true;
+                base.map.removeLayer(base.preview);
+            }
+
+            if (page.length) lastLoadedId = page[page.length - 1].id;
+
+            const target = new URLSearchParams(location.search).get("marker");
+            if (target && !linkedMarkerOpened && markerInstances[target]) {
+                linkedMarkerOpened = true;
+                setTimeout(checkUrlForMarker, 0);
+            }
+
+            if (page.length < pageSize) {
+                allMarkerPagesLoaded = true;
+                box.hidden = true;
+                break;
+            }
+        }
+    } catch (error) {
+        console.warn("Marker loading paused", error);
+        const count = allMarkersData.length;
+        button.hidden = false;
+
+        if (canRetry) {
+            pageSize = 10;
+            retryPending = true;
+            const delay = retryDelay;
+            retryDelay = Math.min(delay * 2, 30000);
+
+            text.textContent =
+                `Markers loaded: ${count}. Retrying in ${delay / 1000} seconds ` +
+                `while this tab is open and you are online.`;
+
+            retryTimer = setTimeout(resumeMarkerLoad, delay);
+        } else {
+            text.textContent =
+                `Markers loaded: ${count}. Error: ${error.message || error}.`;
+        }
+    } finally {
+        loadingMarkers = false;
+    }
+}
+
+        function addMarkerToMap(data) {
+    let lat = parseFloat(data.lat);
+    let lon = parseFloat(data.lon);
+
+        const labelsPlaces = {
+        home: { icon: "🏡", text: "Home" },
+        hotel: { icon: "🏨", text: "Hotel" },
+        outdoor: { icon: "🌳", text: "Outdoor" },
+        car: { icon: "🚗", text: "Car" },
+        other: { icon: "📍", text: "Other" },
+    };
+    const labelsWhen = {
+        day: { icon: "☀️", text: "At day" },
+        night: { icon: "🌙", text: "At night" },
+        sunset: { icon: "🌅", text: "At sunset" },
+        dawn: { icon: "🌄", text: "At dawn" }
+    };
+    const labelsAtmosphere = {
+        romantic: { icon: "❤️", text: "Romantic" },
+        extreme: { icon: "🔥", text: "Extreme" },
+        cozy: { icon: "🧸", text: "Cozy" },
+        adventure: { icon: "🧭", text: "Adventure" },
+        spontaneous: { icon: "⚡", text: "Spontaneous" },
+        unusual: { icon: "✨", text: "Unusual" }
+    };
+    const labelsPoses = {
+        missionary: { icon: "🤸‍♂️", text: "Missionary" },
+        cowgirl: { icon: "🏇", text: "Cowgirl" },
+        doggystyle: { icon: "🐕", text: "Doggy style" },
+        spooning: { icon: "🥄", text: "Spooning" },
+        standing: { icon: "🚶‍♂️", text: "Standing" },
+        "face-to-face": { icon: "🫂", text: "Face-to-face" },
+        experiments: { icon: "🧪", text: "Experiments" },
+        toys: { icon: "🪄", text: "Toys" }
+    };
+
+    let iconColor = 'text-rose-500';
+    let iconHTML = '<i class="fa-solid fa-heart"></i>';
+
+    const safePlaceType = data.place_type ? data.place_type.toLowerCase() : 'secret';
+    const safeWhenType = data.when_type ? data.when_type.toLowerCase() : 'night';
+
+   switch (safePlaceType) {
+    case 'home':     iconColor = 'text-amber-500'; iconHTML = '<i class="fa-solid fa-house"></i>'; break;
+    case 'hotel':    iconColor = 'text-indigo-400'; iconHTML = '<i class="fa-solid fa-hotel"></i>'; break;
+    case 'outdoor':  iconColor = 'text-emerald-500'; iconHTML = '<i class="fa-solid fa-tree"></i>'; break;
+    case 'car':      iconColor = 'text-blue-400'; iconHTML = '<i class="fa-solid fa-car-side"></i>'; break;
+    case 'other':    iconColor = 'text-rose-600'; iconHTML = '<i class="fa-solid fa-location-dot"></i>'; break;
+}
+
+    const customIcon = L.divIcon({
+        html: `<div class="${iconColor} text-3xl filter drop-shadow-[0_2px_5px_rgba(0,0,0,0.5)] transition hover:scale-125 duration-150">
+                ${iconHTML}
+               </div>`,
+        className: 'custom-div-icon',
+        iconSize: [30, 30],
+        iconAnchor: [15, 30]
+    });
+
+    const marker = L.marker([lat, lon], { 
+        icon: customIcon,
+        markerData: data 
+    });
+
+    const formattedDate = new Date(data.created_at).toLocaleDateString('en-US', {
+        day: 'numeric', month: 'long', year: 'numeric'
+    });
+
+    let atmosphereBadges = [];
+    let posesBadges = [];
+
+    const badgeClass = "cursor-help bg-gray-800/80 text-base px-2 py-1 rounded-md border border-gray-600/50 hover:bg-gray-700 transition duration-150";
+
+    if (data.poses && Array.isArray(data.poses)) {
+        data.poses.forEach(rawTag => {
+            const p = rawTag.toLowerCase();
+            if (labelsAtmosphere[p]) {
+                atmosphereBadges.push(`<span class="inline-flex items-center gap-1.5 bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50">
+                    <span class="text-base leading-none">${labelsAtmosphere[p].icon}</span>
+                    <span class="text-xs text-gray-200 font-medium">${labelsAtmosphere[p].text}</span>
+                </span>`);
+            } else if (labelsPoses[p]) {
+                posesBadges.push(`<span class="inline-flex items-center gap-1.5 bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50">
+                    <span class="text-base leading-none">${labelsPoses[p].icon}</span>
+                    <span class="text-xs text-gray-200 font-medium">${labelsPoses[p].text}</span>
+                </span>`);
+            }
+        });
+    }
+
+    const placeObj = labelsPlaces[safePlaceType] || { icon: "📍", text: safePlaceType };
+    const whenObj = labelsWhen[safeWhenType] || { icon: "🕒", text: safeWhenType };
+
+    let tagsHTML = '';
+    
+    if (atmosphereBadges.length > 0) {
+        tagsHTML += `
+            <div class="mb-2">
+                <span class="text-[8px] text-gray-400 uppercase tracking-wider block mb-1.5">Atmosphere:</span>
+                <div class="flex flex-wrap gap-1.5">${atmosphereBadges.join(' ')}</div>
+            </div>`;
+    }
+    
+    if (posesBadges.length > 0) {
+        tagsHTML += `
+            <div class="mb-2">
+                <span class="text-[8px] text-gray-400 uppercase tracking-wider block mb-1.5">Poses / Details:</span>
+                <div class="flex flex-wrap gap-1.5">${posesBadges.join(' ')}</div>
+            </div>`;
+    }
+
+    function renderPopup() {
+    if (!Array.isArray(data.reactions)) {
+        return marker.options.detailsFailed
+            ? 'Could not load this memory. Close it and open it again to retry.'
+            : 'Loading memory…';
+    }
+
+    const isMyMarker = data.user_id && data.user_id === myUserId;
+
+    const shareBtnHTML = `<button onclick="event.stopPropagation(); shareMarker('${data.id}')" class="text-gray-400 hover:text-blue-400 transition bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50 flex-shrink-0" title="Copy link to this memory"><i class="fa-solid fa-share-nodes"></i></button>`;
+
+    const reportBtnHTML = `<button onclick="event.stopPropagation(); reportMarker('${data.id}')" class="text-gray-400 hover:text-amber-500 transition bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50 flex-shrink-0" title="Report forbidden content"><i class="fa-solid fa-flag"></i></button>`;
+
+    const deleteBtnHTML = isMyMarker 
+        ? `<button onclick="event.stopPropagation(); deleteMarker('${data.id}')" class="text-gray-400 hover:text-rose-500 transition bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50 flex-shrink-0" title="Delete my memory"><i class="fa-solid fa-trash-can"></i></button>`
+        : '';
+
+    const popupContent = `
+        <div class="p-3 custom-popup w-[260px] max-w-[280px]">
+            <div class="flex items-center justify-between gap-2 border-b border-gray-700 pb-2 mb-3 pr-2">
+                <span title="${placeObj.text}" class="cursor-help font-bold text-rose-400 text-base flex items-center gap-1.5 truncate">
+                    ${placeObj.icon} <span class="text-sm font-medium text-gray-200 truncate">${placeObj.text}</span>
+                </span>
+                <div class="flex items-center gap-1.5">
+                    ${shareBtnHTML}
+                    ${reportBtnHTML}
+                    ${deleteBtnHTML}
+                </div>
+            </div>
+        
+            <div class="mb-2">
+                <span class="text-[8px] text-gray-400 uppercase tracking-wider block mb-1.5">Time of Day:</span>
+                <div class="flex flex-wrap gap-1.5">
+                    <span class="inline-flex items-center gap-1.5 bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50">
+                        <span class="text-base leading-none">${whenObj.icon}</span>
+                        <span class="text-xs text-gray-200 font-medium">${whenObj.text}</span>
+                    </span>
+                </div>
+            </div>
+
+            ${tagsHTML}
+            
+            ${data.comment ? `<div class="mt-3 text-sm text-gray-300 italic border-t border-gray-700/50 pt-2 break-words">"${escapeHTML(data.comment)}"</div>` : ''}
+    
+        <div class="mt-2 pt-2 border-t border-gray-700/50">
+            <div id="reactions-container-${data.id}" class="flex flex-wrap items-center gap-1.5 justify-start">
+                ${generateReactionsHTML(data.id, data.reactions || [])}
+            </div>
+            
+            <div class="flex justify-end items-center gap-1.5 mt-2 text-[11px] text-gray-500">
+                <span id="views-count-${data.id}">${data.views || 0}</span>
+                <i class="fa-regular fa-eye"></i> 
+            </div>
+
+        </div>
+    `;
+
+        return popupContent;
+}
+
+marker.bindPopup(renderPopup, { className: 'custom-popup' });
+
+    markerInstances[data.id] = marker;
+    markersGroup.addLayer(marker);
+}
+
+        async function saveMarker(e) {
+            e.preventDefault();
+
+            const honeypot = document.getElementById('website_url').value;
+            if (honeypot) {
+                console.log("Bot detected!");
+                return;
+            }
+
+            const now = Date.now();
+            if (now - lastSubmitTime < 15000) {
+                showToast('Please wait 15 seconds before adding a new marker.', 'error');
+                return;
+            }
+
+            if (!supabaseClient || !myUserId) {
+                showToast('Could not connect to the database. Please try again shortly.', 'error');
+                return;
+            }
+
+            let lat = parseFloat(document.getElementById('form-lat').value);
+            let lon = parseFloat(document.getElementById('form-lon').value);
+            const place_type = document.getElementById('form-place-type').value;
+            const when_type = document.getElementById('form-when-type').value;
+            const comment = document.getElementById('form-comment').value;
+            
+            const fuzzed = (place_type === 'home');
+            if (fuzzed) {
+                const distanceMeters = 100 + Math.random() * 50; 
+                const earthRadius = 6378137; 
+                const angle = Math.random() * 2 * Math.PI; 
+                
+                const deltaLat = (distanceMeters * Math.cos(angle)) / earthRadius * (180 / Math.PI);
+                const deltaLon = (distanceMeters * Math.sin(angle)) / (earthRadius * Math.cos(lat * Math.PI / 180)) * (180 / Math.PI);
+
+                lat += deltaLat;
+                lon += deltaLon;
+            }
+
+            const poses = [];
+            document.querySelectorAll('.pose-checkbox:checked').forEach(cb => {
+                poses.push(cb.value);
+            });
+
+            const newMarker = {
+                lat,
+                lon,
+                place_type,
+                poses,
+                when_type,
+                comment: comment || null,
+                fuzzed,
+                user_id: myUserId
+            };
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('love_markers')
+                    .insert([newMarker])
+                    .select()
+                    .single();
+
+                if (error) throw error;
+
+                lastSubmitTime = Date.now(); 
+
+        showToast('Successfully saved to the map!', 'success');
+        
+        const markerToRender = data || { ...newMarker, created_at: new Date().toISOString() };
+        
+        markerToRender.reactions = []; 
+        
+        allMarkersData.push(markerToRender);
+        applyFilters();
+
+                closeAddPanel();
+            } catch (err) {
+                console.error("Supabase send error:", err);
+                showToast(`Save error: ${err.message || err}`, 'error');
+            }
+        }
+                       
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const bgColor = type === 'success' ? 'bg-emerald-900/90 border-emerald-500' : 'bg-rose-900/90 border-rose-500';
+            const icon = type === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-circle-exclamation text-rose-400';
+
+            toast.className = `flex items-center gap-3 px-4 py-3 rounded-xl border ${bgColor} text-white text-sm shadow-xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto`;
+            toast.innerHTML = `
+                <i class="fa-solid ${icon} text-lg"></i>
+                <span>${message}</span>
+            `;
+
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            }, 10);
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-[-10px]');
+                setTimeout(() => {
+                    toast.remove();
+                }, 300);
+            }, 4000);
+        }
+const placeTypeSelect = document.getElementById('form-place-type');
+const homeWarning = document.getElementById('home-warning');
+
+function toggleHomeWarning() {
+    if (placeTypeSelect.value === 'home') {
+        homeWarning.classList.remove('hidden');
+        homeWarning.classList.add('flex');
+    } else {
+        homeWarning.classList.remove('flex');
+        homeWarning.classList.add('hidden');
+    }
+}
+
+placeTypeSelect.addEventListener('change', toggleHomeWarning);
+
+document.getElementById('marker-form').addEventListener('reset', () => {
+    setTimeout(toggleHomeWarning, 10);
+});
+        function applyFilters() {
+            const visibleIds = new Set();
+
+            const selectedPlaces = Array.from(document.querySelectorAll('.filter-place:checked')).map(cb => cb.value);
+            const selectedWhen = Array.from(document.querySelectorAll('.filter-when:checked')).map(cb => cb.value);
+            const selectedAtmosphere = Array.from(document.querySelectorAll('.filter-atmosphere:checked')).map(cb => cb.value);
+            const selectedPoses = Array.from(document.querySelectorAll('.filter-pose:checked')).map(cb => cb.value);
+
+            allMarkersData.forEach(data => {
+                
+                const place = data.place_type ? data.place_type.toLowerCase() : 'secret';
+                const when = data.when_type ? data.when_type.toLowerCase() : '';
+                const markerTags = (data.poses || []).map(p => p.toLowerCase());
+
+                const matchPlace = selectedPlaces.length === 0 || selectedPlaces.includes(place);
+                const matchWhen = selectedWhen.length === 0 || selectedWhen.includes(when);
+                const matchAtmosphere = selectedAtmosphere.length === 0 || selectedAtmosphere.some(tag => markerTags.includes(tag));
+                const matchPose = selectedPoses.length === 0 || selectedPoses.some(tag => markerTags.includes(tag));
+
+                        if (matchPlace && matchWhen && matchAtmosphere && matchPose) {
+            visibleIds.add(String(data.id));
+
+            if (!markerInstances[data.id]) {
+                addMarkerToMap(data);
+            }
+        }
+    });
+
+    for (const [id, marker] of Object.entries(markerInstances)) {
+        if (!visibleIds.has(id)) {
+            markersGroup.removeLayer(marker);
+            delete markerInstances[id];
+        }
+    }
+}
+
+        window.clearAllFilters = function() {
+            const filterCheckboxes = document.querySelectorAll('.filter-place, .filter-when, .filter-atmosphere, .filter-pose');
+            
+            filterCheckboxes.forEach(checkbox => {
+                checkbox.checked = false;
+            });
+            applyFilters();
+        };
+
+        window.clearFilters = function(className) {
+            document.querySelectorAll('.' + className).forEach(cb => cb.checked = false);
+            applyFilters();
+        };
+
+        function toggleHeatmap(btn) {
+            isHeatmapActive = !isHeatmapActive;
+
+            if (isHeatmapActive) {
+                btn.classList.add('active');
+                btn.innerHTML = '<i class="fa-solid fa-fire-flame-curved text-lg text-rose-500"></i>';
+                
+                if (map.hasLayer(markersGroup)) {
+                    map.removeLayer(markersGroup);
+                }
+
+                const heatPoints = allMarkersData.map(m => [m.lat, m.lon, 1]);
+                const dynamicMax = Math.max(3, Math.floor(allMarkersData.length / 15));
+
+                const isMobile = window.innerWidth <= 768;
+
+                heatLayer = L.heatLayer(heatPoints, {
+                    radius: isMobile ? 22 : 30,       
+                    blur: isMobile ? 12 : 20,       
+                    
+                    maxZoom: isMobile ? 15 : 10,    
+                    max: dynamicMax,
+                    
+                    minOpacity: isMobile ? 0.55 : 0.4,         
+                    
+                    gradient: {
+                        0.2: '#3b82f6',     
+                        0.5: '#a855f7',     
+                        0.8: '#f43f5e',     
+                        1.0: '#e11d48'      
+                    }
+                }).addTo(map);
+
+                showToast('Heatmap activated: Showing hot spots!', 'success');
+            } else {
+                btn.classList.remove('active');
+                btn.innerHTML = '<i class="fa-solid fa-fire text-lg"></i>';
+                
+                if (heatLayer) {
+                    map.removeLayer(heatLayer);
+                    heatLayer = null;
+                }
+                
+                map.addLayer(markersGroup);
+                applyFilters();
+                
+                showToast('Switched to normal map mode.', 'success');
+            }
+        }
+        
+        function openModal(modalId) {
+            const modal = document.getElementById(modalId);
+            const content = modal.querySelector('.modal-content') || modal.children[0];
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeModal(modalId) {
+            const modal = document.getElementById(modalId);
+            const content = modal.querySelector('.modal-content') || modal.children[0];
+            
+            modal.classList.add('opacity-0');
+            content.classList.remove('scale-100');
+            content.classList.add('scale-95');
+            
+            setTimeout(() => {
+                modal.classList.remove('flex');
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        function openPrivacyModal() { openModal('privacy-modal'); }
+        function closePrivacyModal() { closeModal('privacy-modal'); }
+
+        async function submitFeedback(e) {
+            e.preventDefault();
+            
+            const botField = document.getElementById('bot-field').value;
+            if (botField) {
+                showToast('Thank you! Your feedback has been sent.', 'success');
+                document.getElementById('feedback-text').value = '';
+                document.getElementById('bot-field').value = '';
+                closeModal('feedback-modal');
+                return;
+            }
+
+            const btn = document.getElementById('feedback-submit-btn');
+            const textarea = document.getElementById('feedback-text');
+            const message = textarea.value.trim();
+
+            if (!message) return;
+
+            const originalBtnHTML = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+            btn.disabled = true;
+
+            try {
+                const { error } = await supabaseClient
+                    .from('feedback')
+                    .insert([{ message: message }]);
+
+                if (error) throw error;
+
+                showToast('Thank you! Your feedback has been sent.', 'success');
+                textarea.value = '';
+                closeModal('feedback-modal');
+            } catch (err) {
+                console.error("Feedback error:", err);
+                showToast('Failed to send feedback. Please try again.', 'error');
+            } finally {
+                btn.innerHTML = originalBtnHTML;
+                btn.disabled = false;
+            }
+        }
+         
+        function reportMarker(markerId) {
+            document.getElementById('report-marker-id').value = markerId;
+            document.getElementById('report-text').value = '';
+            openModal('report-modal');
+        }
+
+        async function submitReport(e) {
+            e.preventDefault();
+            
+            const markerId = document.getElementById('report-marker-id').value;
+            const textarea = document.getElementById('report-text');
+            const reason = textarea.value.trim();
+            const btn = document.getElementById('report-submit-btn');
+
+            if (!reason || !markerId) return;
+
+            const originalBtnHTML = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+            btn.disabled = true;
+
+            try {
+                const { error } = await supabaseClient
+                    .from('marker_reports')
+                    .insert([{ 
+                        marker_id: markerId, 
+                        reason: reason, 
+                        reported_by: myUserId 
+                    }]);
+
+                if (error) throw error;
+
+                showToast('Report sent successfully. Thank you for keeping the map safe!', 'success');
+                closeModal('report-modal');
+                map.closePopup();
+                
+            } catch (err) {
+                console.error("Report error:", err);
+                showToast('Failed to send report. Please try again.', 'error');
+            } finally {
+                btn.innerHTML = originalBtnHTML;
+                btn.disabled = false;
+            }
+        }
+
+        async function deleteMarker(markerId) {
+            if (!confirm('Are you sure you want to delete this memory?')) return;
+
+            try {
+                const { error } = await supabaseClient
+                    .from('love_markers')
+                    .delete()
+                    .eq('id', markerId)
+                    .eq('user_id', myUserId); 
+
+                if (error) throw error;
+
+                showToast('Memory deleted successfully!', 'success');
+                
+                allMarkersData = allMarkersData.filter(m => String(m.id) !== String(markerId));
+                
+                map.closePopup();
+
+                applyFilters();
+                
+            } catch (err) {
+                console.error("Delete error:", err);
+                showToast('Failed to delete memory.', 'error');
+            }
+        }
+
+        const AVAILABLE_REACTIONS = ['🔥', '❤️', '😏', '💦', '👀', '😈', '🍑', '🍆', '✨', '💋', '🍾', '🙈', '🎉', '🥰', '💔'];
+        let isReacting = false;
+
+        function toggleReactionPalette(event, markerId) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            
+            const palette = document.getElementById(`palette-${markerId}`);
+            
+            document.querySelectorAll('[id^="palette-"]').forEach(el => {
+                if (el.id !== `palette-${markerId}`) el.style.display = 'none';
+            });
+
+            if (palette) {
+                const isHidden = palette.style.display === 'none';
+                palette.style.display = isHidden ? 'flex' : 'none';
+            }
+        }
+
+        function generateReactionsHTML(markerId, reactionsArray) {
+            let activeHtml = '';
+            let paletteHtml = '';
+            
+            AVAILABLE_REACTIONS.forEach(emoji => {
+                const count = reactionsArray.filter(r => r.reaction === emoji).length;
+                const myReaction = reactionsArray.find(r => r.user_id === myUserId && r.reaction === emoji);
+                const isActiveClass = myReaction ? 'active' : '';
+                
+                if (count > 0) {
+                    activeHtml += `
+                        <button type="button"
+                            onclick="toggleReaction(event, '${markerId}', '${emoji}')" 
+                            class="reaction-btn ${isActiveClass} reaction-btn-${markerId}"
+                            title="React with ${emoji}">
+                            <span>${emoji}</span> <span class="font-bold">${count}</span>
+                        </button>
+                    `;
+                }
+                
+                paletteHtml += `
+                    <button type="button"
+                        onclick="toggleReaction(event, '${markerId}', '${emoji}')" 
+                        class="text-lg hover:scale-110 transition-transform duration-150 p-1.5 flex items-center justify-center bg-gray-800 rounded-lg border border-gray-700 hover:border-rose-500 focus:outline-none">
+                        ${emoji}
+                    </button>
+                `;
+            });
+            
+                const addBtnHtml = `
+                    <div class="relative inline-block reaction-wrapper">
+                        
+                        <button type="button" onclick="toggleReactionPalette(event, '${markerId}')" 
+                            class="reaction-btn border-dashed border-gray-500 hover:border-gray-400 text-gray-400 hover:text-white" title="Add reaction">
+                            <i class="fa-regular fa-face-smile"></i><span class="text-xs ml-1">+</span>
+                        </button>
+                        
+                        <div id="palette-${markerId}" style="display: none;" class="absolute bottom-full left-0 mb-2 p-2 bg-gray-900 rounded-xl border border-gray-700 shadow-2xl z-50">
+                            <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: max-content;">
+                                ${paletteHtml}
+                            </div>
+                        </div>
+                        
+                    </div>
+                `;
+            return activeHtml + addBtnHtml;
+        }
+
+        async function toggleReaction(event, markerId, emoji) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            if (isReacting) return;
+            if (!supabaseClient) return;
+
+            isReacting = true;
+            
+            const buttons = document.querySelectorAll(`.reaction-btn-${markerId}`);
+            buttons.forEach(btn => btn.disabled = true);
+
+            try {
+                const marker = allMarkersData.find(m => String(m.id) === String(markerId));
+                if (!marker) throw new Error("Marker not found in local data");
+
+                if (!marker.reactions) {
+                    marker.reactions = [];
+                }
+
+                const existingReaction = marker.reactions.find(r => r.user_id === myUserId);
+
+                if (existingReaction) {
+                    if (existingReaction.reaction === emoji) {
+                        const { error } = await supabaseClient
+                            .from('marker_reactions')
+                            .delete()
+                            .eq('id', existingReaction.id);
+                        
+                        if (error) throw error;
+                        
+                        marker.reactions = marker.reactions.filter(r => r.id !== existingReaction.id);
+                    } else {
+                        const { error } = await supabaseClient
+                            .from('marker_reactions')
+                            .update({ reaction: emoji })
+                            .eq('id', existingReaction.id);
+
+                        if (error) throw error;
+
+                        existingReaction.reaction = emoji;
+                    }
+                } else {
+                    const { data, error } = await supabaseClient
+                        .from('marker_reactions')
+                        .insert([{ marker_id: markerId, user_id: myUserId, reaction: emoji }])
+                        .select()
+                        .single();
+
+                    if (error) throw error;
+                    
+                    marker.reactions.push(data);
+                }
+
+                const container = document.getElementById(`reactions-container-${markerId}`);
+                    if (container) {
+                        container.innerHTML = generateReactionsHTML(markerId, marker.reactions);
+                        
+                        const currentMarker = markerInstances[markerId];
+                        if (currentMarker && currentMarker.getPopup()) {
+                            const popupElement = currentMarker.getPopup().getElement();
+                            if (popupElement) {
+                                const contentNode = popupElement.querySelector('.leaflet-popup-content');
+                                if (contentNode) {
+                                    currentMarker.getPopup()._content = contentNode.innerHTML;
+                                }
+                            }
+                        }
+                    }
+
+            } catch (err) {
+                console.error("Reaction error:", err);
+                showToast('Failed to update reaction.', 'error');
+                buttons.forEach(btn => btn.disabled = false);
+            } finally {
+                isReacting = false;
+                const buttons = document.querySelectorAll(`.reaction-btn-${markerId}`);
+                buttons.forEach(btn => btn.disabled = false);
+            }
+        }
+
+        function checkUrlForMarker() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const targetId = urlParams.get('marker');
+
+            if (targetId && markerInstances[targetId]) {
+                const targetMarker = markerInstances[targetId];
+                
+                markersGroup.zoomToShowLayer(targetMarker, function () {
+                    targetMarker.openPopup();
+                });
+            }
+        }
+
+        function shareMarker(markerId) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('marker', markerId);
+            
+            navigator.clipboard.writeText(url.toString()).then(() => {
+                showToast('Link copied to clipboard!', 'success');
+            }).catch(err => {
+                console.error('Failed to copy: ', err);
+                showToast('Failed to copy link', 'error');
+            });
+        }
+        document.addEventListener('click', function(event) {
+            if (event.target.closest('.leaflet-container') && !event.target.closest('.leaflet-popup')) {
+                return;
+            }
+
+            const allPalettes = document.querySelectorAll('[id^="palette-"]');
+            
+            allPalettes.forEach(palette => {
+                if (palette.style.display !== 'none') {
+                    const wrapper = palette.closest('.reaction-wrapper');
+                    
+                    if (wrapper && !wrapper.contains(event.target)) {
+                        palette.style.display = 'none';
+                    }
+                }
+            });
+        });

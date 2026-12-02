@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <script type="application/ld+json">
+        {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "LoveMap",
+        "alternateName": "Love Map",
+        "url": "https://lovemap.it.com/"
+        }
+    </script>
+
+    <meta property="og:site_name" content="LoveMap">
+    <title>LoveMap - Anonymous Map of Romantic Places & Memories</title>
+
+    <link rel="icon" type="image/png" href="https://lovemap.it.com/logo.png">
+
+    <meta name="google-site-verification" content="wTPLRI8xGihDCQIIQE7dIOMbpLivT-SZ2zlSuxmII9M" />
+
+    <meta name="description" content="Discover and share anonymous romantic memories, extreme spots, and cozy places on LoveMap. An interactive map of human desire and love stories.">
+    <meta name="keywords" content="lovemap, love map, romantic places map, anonymous love stories, romantic spots, Geography of Desire">
+    
+    <link rel="canonical" href="https://lovemap.it.com/">
+
+    <meta property="og:title" content="LoveMap - Anonymous Map of Romantic Places">
+    <meta property="og:description" content="Share and explore anonymous romantic spots and memories around the world.">
+    <meta property="og:url" content="https://lovemap.it.com/">
+    <meta property="og:type" content="website">
+
+    <meta property="og:image" content="https://lovemap.it.com/preview.jpg">
+
+    <script defer src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin="">
+    <link rel="stylesheet" href="./map-lib/Control.Geocoder.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""></script>
+    <script defer src="./map-lib/Control.Geocoder.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+    #map { height: calc(100dvh - 64px); z-index: 1; }
+    #map-load-status {
+        position: fixed; right: 12px; bottom: 32px; z-index: 1500;
+        background: white; color: #222; padding: 6px 10px;
+        border-radius: 6px; font: 14px Arial, sans-serif;
+    }
+    </style>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./map-lib/MarkerCluster.css" />
+    <link rel="stylesheet" href="./map-lib/MarkerCluster.Default.css" />
+    
+    <script defer src="./map-lib/leaflet.markercluster.js"></script>
+
+    <script defer src="./map-lib/leaflet-heat.js"></script>
+    <script async src="https://cloud.umami.is/script.js" data-website-id="d2db367f-8db7-47d2-9d68-38f4539f3071"></script>
+   </head>
+<body class="bg-gray-900 text-gray-100 font-sans overflow-hidden">
+
+    <header class="h-16 bg-gray-800 border-b border-gray-700 flex items-center justify-between px-6 z-10 relative transition-colors duration-300">
+        <div class="flex items-center gap-3">
+            <div class="bg-rose-600 text-white p-2 rounded-full flex items-center justify-center animate-pulse">
+                <i class="fa-solid fa-heart text-xl"></i>
+            </div>
+            <h1 class="text-xl font-bold tracking-wide text-rose-500">LoveMap</h1>
+        </div>
+        
+        <div class="flex items-center gap-4 md:gap-6">
+            <nav class="flex items-center gap-4">
+                <a href="https://x.com/lovemap_it_com" target="_blank" class="text-gray-300 hover:text-rose-400 text-sm font-semibold transition-colors flex items-center gap-1.5">
+                    <i class="fa-brands fa-x-twitter text-lg sm:text-sm"></i>
+                    <span class="hidden sm:inline">X (Twitter)</span>
+                </a>
+                
+                <button onclick="openModal('about-modal')" class="text-gray-300 hover:text-rose-400 text-sm font-semibold transition-colors flex items-center gap-1.5">
+                    <i class="fa-solid fa-circle-info text-lg sm:text-sm"></i>
+                    <span class="hidden sm:inline">About</span>
+                </button>
+                <button onclick="openModal('feedback-modal')" class="text-gray-300 hover:text-rose-400 text-sm font-semibold transition-colors flex items-center gap-1.5">
+                    <i class="fa-solid fa-comment-dots text-lg sm:text-sm"></i>
+                    <span class="hidden sm:inline">Feedback</span>
+                </button>
+            </nav>
+
+            <div class="w-px h-6 bg-gray-600 hidden sm:block"></div>
+
+            <button onclick="toggleTheme()" id="theme-toggle-btn" class="flex items-center gap-2 bg-gray-800 hover:bg-gray-700 text-gray-100 px-3 py-1.5 rounded-xl border border-gray-600 shadow-md hover:shadow-gray-900/50 text-xs font-semibold transition-all duration-200 active:scale-95">
+                <i id="theme-toggle-icon" class="fa-solid fa-sun text-amber-400 text-sm"></i>
+                <span id="theme-toggle-text" class="hidden sm:inline">Light Theme</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="relative h-[calc(100dvh-64px)] w-full overflow-hidden">
+        <div id="map" class="w-full h-full"></div>
+
+        <div id="map-load-status" role="status">
+  <span id="map-load-text">Opening map…</span>
+  <button id="map-load-more" type="button" hidden>
+    Continue loading
+  </button>
+</div>
+
+<script>
+(() => {
+  const text = document.getElementById("map-load-text");
+
+  if (typeof L === "undefined") {
+    text.textContent = "Could not load the map library.";
+    return;
+  }
+
+  const map = L.map("map", {
+    zoomControl: false,
+    closePopupOnClick: false,
+    attributionControl: true
+  }).setView([40, 0], 3);
+
+  map.attributionControl.setPrefix(false);
+
+  const streetLayer = L.tileLayer(
+    "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+      className: "osm-dark-tiles"
+    }
+  ).addTo(map);
+
+  const preview = L.layerGroup().addTo(map);
+  const base = { map, streetLayer, preview, previewFinished: false };
+  window.loveMapBase = base;
+
+  text.textContent = "Map ready · loading markers…";
+
+  async function previewPoints() {
+    const url = "https://ddmqdxcxukcylafkgyxb.supabase.co/rest/v1/love_markers"
+      + "?select=id,lat,lon&order=id.asc&limit=10";
+
+    try {
+      const response = await fetch(url, {
+        headers: { apikey: "sb_publishable_RJdWsL2MA1uJ9ZdyXdso-w_GQW2Cbol" },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) {
+        if (response.status === 408 || response.status === 429 || response.status >= 500) {
+            schedulePreviewRetry();
+        }
+        return;
+        }
+
+      const rows = await response.json();
+      if (base.previewFinished || !Array.isArray(rows)) return;
+
+      for (const row of rows) {
+        if (row.lat == null || row.lon == null) continue;
+        const lat = Number(row.lat);
+        const lon = Number(row.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+        L.circleMarker([lat, lon], {
+          radius: 6, color: "#a60035", fillColor: "#ff3267",
+          fillOpacity: 1, interactive: false
+        }).addTo(preview);
+      }
+        } catch {
+      schedulePreviewRetry();
+    }
+  }
+
+  let previewTimer;
+  let previewDelay = 3000;
+  let previewWaiting = false;
+
+  function retryPreviewIfReady() {
+    if (!previewWaiting || base.previewFinished) return;
+    if (document.hidden || !navigator.onLine) return;
+
+    previewWaiting = false;
+    clearTimeout(previewTimer);
+    previewPoints();
+  }
+
+  function schedulePreviewRetry() {
+    if (base.previewFinished || previewWaiting) return;
+
+    previewWaiting = true;
+    previewTimer = setTimeout(retryPreviewIfReady, previewDelay);
+    previewDelay = Math.min(previewDelay * 2, 30000);
+  }
+
+  window.addEventListener("online", retryPreviewIfReady);
+  document.addEventListener("visibilitychange", retryPreviewIfReady);
+
+  previewPoints();
+})();
+</script>
+
+        <div id="add-marker-panel" class="absolute top-4 right-4 z-[1000] w-96 max-h-[calc(100vh-100px)] overflow-y-auto custom-scrollbar bg-gray-800/95 backdrop-blur-md p-6 rounded-2xl border border-gray-700 shadow-2xl transition-all duration-300 transform translate-x-[120%] pointer-events-auto">
+            <div class="flex items-center justify-between mb-4 border-b border-gray-700 pb-3">
+                <h3 class="text-lg font-bold text-rose-400 flex items-center gap-2">
+                    <i class="fa-solid fa-location-dot"></i> Add a Memory
+                </h3>
+                <button onclick="closeAddPanel()" class="text-gray-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="marker-form" onsubmit="saveMarker(event)" class="space-y-4">
+                <div style="position: absolute; left: -9999px;">
+                    <label for="website_url">Leave this empty</label>
+                    <input type="text" id="website_url" name="website_url" tabindex="-1" autocomplete="off">
+                </div>
+                <input type="hidden" id="form-lat">
+                <input type="hidden" id="form-lon">
+
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Where did it happen? *</label>
+                    <select id="form-place-type" required class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-rose-500">
+                        <option value="home">🏡 Home</option>
+                        <option value="hotel">🏨 Hotel</option>
+                        <option value="outdoor">🌳 Outdoor</option>
+                        <option value="car">🚗 Car</option>
+                        <option value="other">📍 Other</option>
+                    </select>
+
+                        <div id="home-warning" class="mt-2 flex items-start gap-1.5 text-amber-400 text-[11px] leading-tight">
+                                <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
+                                <span>For privacy reasons, the 'Home' marker will be randomly offset by 100–150 meters from its actual location.</span>
+                        </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Time of Day *</label>
+                    <select id="form-when-type" required class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-rose-500">
+                        <option value="day">☀️ Day</option>
+                        <option value="night">🌙 Night</option>
+                        <option value="sunset">🌅 Sunset</option>
+                        <option value="dawn">🌄 Dawn</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Atmosphere / Tags</label>
+                    <div class="grid grid-cols-2 gap-2 bg-gray-900/50 p-3 rounded-lg border border-gray-700">
+                        <label class="flex items-center gap-2 text-sm cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="romantic" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>❤️ Romantic</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-sm cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="extreme" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🔥 Extreme</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-sm cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="cozy" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🧸 Cozy</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-sm cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="adventure" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🧭 Adventure</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-sm cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="spontaneous" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>⚡ Spontaneous</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-sm cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="unusual" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>✨ Unusual</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Poses / Details</label>
+                    <div class="grid grid-cols-2 gap-2 bg-gray-900/50 p-3 rounded-lg border border-gray-700">
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="missionary" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🤸‍♂️ Missionary</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="cowgirl" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🏇 Cowgirl</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="doggystyle" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🐕 Doggy style</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="spooning" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🥄 Spooning</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="standing" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🚶‍♂️ Standing</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="face-to-face" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🫂 Face-to-face</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="experiments" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🧪 Experiments</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-rose-400 transition">
+                            <input type="checkbox" value="toys" class="pose-checkbox rounded text-rose-600 focus:ring-rose-500 bg-gray-700 border-gray-600">
+                            <span>🪄 Toys</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-baseline mb-1">
+                        <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Comment / Story</label>
+                        <span class="text-[10px] text-gray-500 font-medium tracking-wide">Max 500 characters</span>
+                    </div>
+                    <textarea id="form-comment" rows="2" maxlength="500" placeholder="Describe what happened here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-rose-500 text-sm mb-1.5"></textarea>
+                    
+                    <div class="flex items-start gap-1.5 text-rose-400/80 text-[10px] leading-tight">
+                        <i class="fa-solid fa-shield-halved mt-0.5"></i>
+                        <span>Please do not include real names or contact info. The project is completely anonymous.</span>
+                    </div>
+                </div>
+             
+                <button type="submit" class="w-full bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-rose-950/50 transition duration-150 transform active:scale-95 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-heart"></i> Save to Map
+                </button>
+            </form>
+        </div>
+
+        <div id="toast-container" class="absolute bottom-5 left-1/2 transform -translate-x-1/2 z-[1000] flex flex-col gap-2 pointer-events-none"></div>
+        
+        <div class="absolute bottom-4 left-4 z-[1000]">
+            <button onclick="openPrivacyModal()" class="privacy-btn text-xs text-gray-400 hover:text-rose-400 bg-gray-900/90 hover:bg-gray-800 backdrop-blur-md px-4 py-1.5 rounded-full border border-gray-700 shadow-lg transition-all duration-200">
+                Privacy Policy
+            </button>
+        </div>
+    </main>
+        <div id="privacy-modal" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-black/60 backdrop-blur-sm opacity-0 transition-opacity duration-300 pointer-events-auto">
+            <div class="bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-2xl max-w-sm w-full mx-4 transform scale-95 transition-transform duration-300 modal-content" id="privacy-modal-content">
+                <div class="flex justify-between items-center mb-5 border-b border-gray-700 pb-3">
+                    <h2 class="text-lg font-bold text-rose-400 flex items-center gap-2">
+                        <i class="fa-solid fa-shield-heart"></i> Privacy Policy
+                    </h2>
+                    <button onclick="closePrivacyModal()" class="text-gray-400 hover:text-white transition">
+                        <i class="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                </div>
+                
+                <div class="space-y-4 text-sm text-gray-300">
+                    <div class="flex items-start gap-3">
+                        <div class="bg-gray-700 p-1.5 rounded-lg text-emerald-400 mt-0.5"><i class="fa-solid fa-cookie-bite"></i></div>
+                        <p>We <strong>do not use cookies</strong> for tracking. Analytics are powered by privacy-friendly Umami.</p>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <div class="bg-gray-700 p-1.5 rounded-lg text-blue-400 mt-0.5"><i class="fa-solid fa-user-ninja"></i></div>
+                        <p>We <strong>do not collect personal data</strong> (no emails, names, or logins are required).</p>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <div class="bg-gray-700 p-1.5 rounded-lg text-amber-500 mt-0.5"><i class="fa-solid fa-location-dot"></i></div>
+                        <p>Coordinates for the "Home" category are <strong>intentionally offset</strong> to protect your safety and identity.</p>
+                    </div>
+                </div>
+
+                <div class="mt-6 pt-4 border-t border-gray-700">
+                    <button onclick="closePrivacyModal()" class="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-2.5 rounded-xl transition duration-150 transform active:scale-95 shadow-lg">
+                        Got it
+                    </button>
+                </div>
+            </div>
+        </div>
+    <div id="about-modal" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-black/60 backdrop-blur-sm opacity-0 transition-opacity duration-300 pointer-events-auto">
+        <div class="bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-2xl max-w-md w-full mx-4 transform scale-95 transition-transform duration-300 modal-content">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-700 pb-3">
+                <h2 class="text-xl font-bold text-rose-400 flex items-center gap-2">
+                    <i class="fa-solid fa-map-location-dot"></i> About LoveMap
+                </h2>
+                <button onclick="closeModal('about-modal')" class="text-gray-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            
+            <div class="space-y-4 text-sm text-gray-300 leading-relaxed">
+                <p><strong>LoveMap</strong> is an anonymous, crowd-sourced project designed to map, define, and showcase the most passionate, hot, and romantic places on Earth.</p>
+                <p>Our goal is to reveal where and how people experience true chemistry. Whether it's a cozy night in, a spontaneous adventure, or an unforgettable spot in the city — every memory helps chart the geography of human desire.</p>
+                <div class="bg-gray-900/50 p-3 rounded-lg border border-gray-700 mt-2">
+                    <p class="text-xs text-rose-400 font-semibold mb-1"><i class="fa-solid fa-lock"></i> 100% Anonymous</p>
+                    <p class="text-xs">No registration, no emails, no tracking. Just pure memories. We even blur exact home coordinates for your safety.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="report-modal" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-black/60 backdrop-blur-sm opacity-0 transition-opacity duration-300 pointer-events-auto">
+        <div class="bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-2xl max-w-sm w-full mx-4 transform scale-95 transition-transform duration-300 modal-content">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-700 pb-3">
+                <h2 class="text-lg font-bold text-amber-400 flex items-center gap-2">
+                    <i class="fa-solid fa-flag"></i> Report Marker
+                </h2>
+                <button onclick="closeModal('report-modal')" class="text-gray-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            
+            <form onsubmit="submitReport(event)" class="space-y-4">
+                <p class="text-xs text-gray-400">Please specify the reason for reporting this marker (e.g., spam, forbidden content):</p>
+                
+                <input type="hidden" id="report-marker-id">
+                
+                <div>
+                    <textarea id="report-text" rows="4" required maxlength="500" placeholder="Type your reason here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-sm"></textarea>
+                </div>
+                
+                <button type="submit" id="report-submit-btn" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2.5 rounded-xl transition duration-150 transform active:scale-95 shadow-lg flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-paper-plane"></i> Send Report
+                </button>
+            </form>
+        </div>
+    </div>
+    <div id="feedback-modal" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-black/60 backdrop-blur-sm opacity-0 transition-opacity duration-300 pointer-events-auto">
+        <div class="bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-2xl max-w-sm w-full mx-4 transform scale-95 transition-transform duration-300 modal-content">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-700 pb-3">
+                <h2 class="text-lg font-bold text-emerald-400 flex items-center gap-2">
+                    <i class="fa-regular fa-comment-dots"></i> Drop a Feedback
+                </h2>
+                <button onclick="closeModal('feedback-modal')" class="text-gray-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            
+            <form onsubmit="submitFeedback(event)" class="space-y-4">
+                <p class="text-xs text-gray-400">Found a bug? Have an idea? Just want to say hi? Leave an anonymous message below.</p>
+                
+                <div>
+                    <textarea id="feedback-text" rows="4" required maxlength="1000" placeholder="Type your message here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm"></textarea>
+                </div>
+                <div style="display:none !important;" aria-hidden="true">
+                    <input type="text" id="bot-field" autocomplete="off" tabindex="-1">
+                </div>
+                <button type="submit" id="feedback-submit-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl transition duration-150 transform active:scale-95 shadow-lg flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-paper-plane"></i> Send
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script defer src="./app.js"
+        onerror="document.getElementById('map-load-text').textContent='The main features could not be loaded. Please refresh the page to try again.'"></script>
+</body>
+</html>
