@@ -600,7 +600,7 @@
             tempMarker = L.marker([lat, lng], { icon: heartIcon }).addTo(map);
 
             document.getElementById('form-lat').value = lat;
-            document.getElementById('form-lon').value = lng;
+            document.getElementById('form-lon').value = map.wrapLatLng(e.latlng).lng;
             document.getElementById('marker-form').reset();
 
             openAddPanel();
@@ -747,8 +747,19 @@ async function loadMarkers() {
 }
 
         function addMarkerToMap(data) {
-    let lat = parseFloat(data.lat);
-    let lon = parseFloat(data.lon);
+            const centerMarker = createMarkerCopy(data, 0);
+            const leftMarker = createMarkerCopy(data, -360);
+            const rightMarker = createMarkerCopy(data, 360);
+        
+            centerMarker.worldCopies = [leftMarker, rightMarker];
+            markerInstances[data.id] = centerMarker;
+            markersGroup.addLayers([leftMarker, centerMarker, rightMarker]);
+        }
+        
+        function createMarkerCopy(data, offset) {
+            const lat = Number(data.lat);
+            const longitude = map.wrapLatLng([lat, Number(data.lon)]).lng;
+            const lon = longitude + offset;
 
         const labelsPlaces = {
         home: { icon: "🏡", text: "Home" },
@@ -919,8 +930,7 @@ async function loadMarkers() {
 
 marker.bindPopup(renderPopup, { className: 'custom-popup' });
 
-    markerInstances[data.id] = marker;
-    markersGroup.addLayer(marker);
+    return marker;
 }
 
         async function saveMarker(e) {
@@ -1094,7 +1104,7 @@ document.getElementById('marker-form').addEventListener('reset', () => {
 
     for (const [id, marker] of Object.entries(markerInstances)) {
         if (!visibleIds.has(id)) {
-            markersGroup.removeLayer(marker);
+            markersGroup.removeLayers([marker, ...marker.worldCopies]);
             delete markerInstances[id];
         }
     }
@@ -1125,7 +1135,16 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                     map.removeLayer(markersGroup);
                 }
 
-                const heatPoints = allMarkersData.map(m => [m.lat, m.lon, 1]);
+                const heatPoints = allMarkersData.flatMap(m => {
+                    const lat = Number(m.lat);
+                    const lon = map.wrapLatLng([lat, Number(m.lon)]).lng;
+                
+                    return [
+                        [lat, lon - 360, 1],
+                        [lat, lon, 1],
+                        [lat, lon + 360, 1]
+                    ];
+                });
                 const dynamicMax = Math.max(3, Math.floor(allMarkersData.length / 15));
 
                 const isMobile = window.innerWidth <= 768;
