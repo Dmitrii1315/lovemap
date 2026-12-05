@@ -117,11 +117,24 @@
     return;
   }
 
-  const map = L.map("map", {
-    zoomControl: false,
-    closePopupOnClick: false,
-    attributionControl: true
-  }).setView([40, 0], 3);
+  const mapElement = document.getElementById("map");
+
+function getMinMapZoom() {
+  const width = Math.max(1, mapElement.clientWidth);
+  return Math.max(1, Math.ceil(Math.log2(width / 256)));
+}
+
+    const map = L.map("map", {
+      zoomControl: false,
+      closePopupOnClick: false,
+      attributionControl: true,
+      worldCopyJump: true,
+      minZoom: getMinMapZoom()
+    }).setView([40, 0], Math.max(3, getMinMapZoom()));
+    
+    map.on("resize", () => {
+      map.setMinZoom(getMinMapZoom());
+    });
 
   map.attributionControl.setPrefix(false);
 
