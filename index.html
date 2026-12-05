@@ -117,26 +117,46 @@
     return;
   }
 
-  const mapElement = document.getElementById("map");
+  const map = L.map("map", {
+  zoomControl: false,
+  closePopupOnClick: false,
+  attributionControl: true,
+  worldCopyJump: true,
+  minZoom: 0
+});
 
-function getMinMapZoom() {
-  const width = Math.max(1, mapElement.clientWidth);
-  return Math.max(1, Math.ceil(Math.log2(width / 256)));
-}
-
-    const map = L.map("map", {
-      zoomControl: false,
-      closePopupOnClick: false,
-      attributionControl: true,
-      worldCopyJump: true,
-      minZoom: getMinMapZoom()
-    }).setView([40, 0], Math.max(3, getMinMapZoom()));
+    const overviewBounds = L.latLngBounds(
+      [-45, -170],
+      [84, 155]
+    );
+    
+    const overviewPadding = L.point(16, 16);
+    
+    function getOverviewZoom() {
+      return map.getBoundsZoom(overviewBounds, false, overviewPadding.multiplyBy(2));
+    }
+    
+    map.fitBounds(overviewBounds, { padding: overviewPadding });
+    map.setMinZoom(getOverviewZoom());
     
     map.on("resize", () => {
-      map.setMinZoom(getMinMapZoom());
+      const wasAtOverview = map.getZoom() === map.getMinZoom();
+    
+      // Разрешаем пересчитать обзор, если окно стало меньше.
+      map.setMinZoom(0);
+      const overviewZoom = getOverviewZoom();
+    
+      if (wasAtOverview) {
+        map.fitBounds(overviewBounds, {
+          padding: overviewPadding,
+          animate: false
+        });
+      }
+    
+      map.setMinZoom(overviewZoom);
     });
-
-  map.attributionControl.setPrefix(false);
+    
+    map.attributionControl.setPrefix(false);
 
   const streetLayer = L.tileLayer(
     "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
