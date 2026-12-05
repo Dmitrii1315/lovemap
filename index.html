@@ -122,8 +122,10 @@
   closePopupOnClick: false,
   attributionControl: true,
   worldCopyJump: true,
+  zoomSnap: 0.25,
+  zoomDelta: 0.5,
   minZoom: 0
-});
+  });
 
     const overviewBounds = L.latLngBounds(
       [-45, -170],
@@ -198,10 +200,14 @@
         const lon = Number(row.lon);
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
 
-        L.circleMarker([lat, lon], {
-          radius: 6, color: "#a60035", fillColor: "#ff3267",
-          fillOpacity: 1, interactive: false
-        }).addTo(preview);
+        const longitude = map.wrapLatLng([lat, lon]).lng;
+
+        for (const offset of [-360, 0, 360]) {
+          L.circleMarker([lat, longitude + offset], {
+            radius: 6, color: "#a60035", fillColor: "#ff3267",
+            fillOpacity: 1, interactive: false
+          }).addTo(preview);
+        }
       }
         } catch {
       schedulePreviewRetry();
