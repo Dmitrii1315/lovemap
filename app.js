@@ -938,10 +938,25 @@ marker.bindPopup(renderPopup, { className: 'custom-popup' });
                 return;
             }
 
-            if (!supabaseClient || !myUserId) {
-                showToast('Could not connect to the database. Please try again shortly.', 'error');
-                return;
-            }
+            if (!supabaseClient) {
+                    showToast('The map is still connecting. Please try again shortly.', 'error');
+                    return;
+                }
+                
+                let markerUserId;
+                
+                try {
+                    const { data, error } = await supabaseClient.auth.getUser();
+                    if (error) throw error;
+                    if (!data.user) throw new Error('No active user session');
+                
+                    markerUserId = data.user.id;
+                    myUserId = markerUserId;
+                } catch (err) {
+                    console.error('LoveMap: session check before saving failed', err);
+                    showToast('Could not verify your session. Refresh the page and try again.', 'error');
+                    return;
+                }       
 
             let lat = parseFloat(document.getElementById('form-lat').value);
             let lon = parseFloat(document.getElementById('form-lon').value);
@@ -975,7 +990,7 @@ marker.bindPopup(renderPopup, { className: 'custom-popup' });
                 when_type,
                 comment: comment || null,
                 fuzzed,
-                user_id: myUserId
+                user_id: markerUserId
             };
 
             try {
