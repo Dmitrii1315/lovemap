@@ -210,8 +210,9 @@
                     });
                 }
 
-                L.control.zoom({ position: 'bottomright' }).addTo(map);
             }
+
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
 
             const FilterControl = L.Control.extend({
                 options: { position: 'topleft' },
@@ -579,7 +580,10 @@
                 return;
             }
 
+            if (isSavingMarker) return;
+
             const { lat, lng } = e.latlng;
+            const isNewMarker = !tempMarker;
 
             if (tempMarker) {
                 map.removeLayer(tempMarker);
@@ -594,9 +598,12 @@
 
             tempMarker = L.marker([lat, lng], { icon: heartIcon }).addTo(map);
 
+            if (isNewMarker) {
+                document.getElementById('marker-form').reset();
+            }
+
             document.getElementById('form-lat').value = lat;
             document.getElementById('form-lon').value = map.wrapLatLng(e.latlng).lng;
-            document.getElementById('marker-form').reset();
 
             openAddPanel();
         }
@@ -714,6 +721,10 @@ async function loadMarkers() {
                 allMarkerPagesLoaded = true;
                 box.hidden = true;
                 break;
+            }
+
+            if (pageSize < 100) {
+                pageSize = Math.min(pageSize * 2, 100);
             }
         }
     } catch (error) {
@@ -836,8 +847,13 @@ async function loadMarkers() {
         });
     }
 
-    const placeObj = labelsPlaces[safePlaceType] || { icon: "📍", text: safePlaceType };
-    const whenObj = labelsWhen[safeWhenType] || { icon: "🕒", text: safeWhenType };
+    const placeObj = Object.hasOwn(labelsPlaces, safePlaceType)
+    ? labelsPlaces[safePlaceType]
+    : { icon: "📍", text: "Other" };
+
+    const whenObj = Object.hasOwn(labelsWhen, safeWhenType)
+    ? labelsWhen[safeWhenType]
+    : { icon: "🕒", text: "Unknown" };
 
     let tagsHTML = '';
     
@@ -922,8 +938,37 @@ marker.bindPopup(renderPopup, { className: 'custom-popup' });
     return marker;
 }
 
+        let isSavingMarker = false;
+
         async function saveMarker(e) {
             e.preventDefault();
+
+            if (isSavingMarker) return;
+
+            const button = document.querySelector(
+                '#marker-form button[type="submit"]'
+            );
+
+            isSavingMarker = true;
+
+            if (button) {
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+            }
+
+            try {
+                await saveMarkerData();
+            } finally {
+                isSavingMarker = false;
+
+                if (button) {
+                    button.disabled = false;
+                    button.removeAttribute('aria-busy');
+                }
+            }
+        }
+
+        async function saveMarkerData() {
 
             const honeypot = document.getElementById('website_url').value;
             if (honeypot) {
@@ -1452,7 +1497,6 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             } catch (err) {
                 console.error("Reaction error:", err);
                 showToast('Failed to update reaction.', 'error');
-                buttons.forEach(btn => btn.disabled = false);
             } finally {
                 isReacting = false;
                 const buttons = document.querySelectorAll(`.reaction-btn-${markerId}`);
