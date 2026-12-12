@@ -468,13 +468,15 @@
             position: absolute;
             top: 40px;
             left: 0;
-            width: 320px;
+            width: min(320px, calc(100vw - 32px));
+            box-sizing: border-box;
             background-color: #1f2937;
             border: 1px solid #374151;
             border-radius: 8px;
             box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
             padding: 16px;
             max-height: 60vh;
+            max-height: 60dvh;
             overflow-y: auto;
             z-index: 2000;
         }
