@@ -1441,20 +1441,13 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                 }
 
                 const container = document.getElementById(`reactions-container-${markerId}`);
-                    if (container) {
-                        container.innerHTML = generateReactionsHTML(markerId, marker.reactions);
-                        
-                        const currentMarker = markerInstances[markerId];
-                        if (currentMarker && currentMarker.getPopup()) {
-                            const popupElement = currentMarker.getPopup().getElement();
-                            if (popupElement) {
-                                const contentNode = popupElement.querySelector('.leaflet-popup-content');
-                                if (contentNode) {
-                                    currentMarker.getPopup()._content = contentNode.innerHTML;
-                                }
-                            }
-                        }
-                    }
+
+                if (container) {
+                    container.innerHTML = generateReactionsHTML(
+                        markerId,
+                        marker.reactions
+                    );
+                }
 
             } catch (err) {
                 console.error("Reaction error:", err);
