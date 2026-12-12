@@ -301,12 +301,7 @@
                         btn.classList.toggle('active');
                     };
 
-                    setTimeout(() => {
-                        const checkboxes = panel.querySelectorAll('input[type="checkbox"]');
-                        checkboxes.forEach(cb => {
-                            cb.addEventListener('change', applyFilters);
-                        });
-                    }, 0);
+                    panel.addEventListener('change', applyFilters);
 
                     return container;
                 }
@@ -820,16 +815,10 @@ async function loadMarkers() {
         icon: customIcon,
         markerData: data 
     });
-
-    const formattedDate = new Date(data.created_at).toLocaleDateString('en-US', {
-        day: 'numeric', month: 'long', year: 'numeric'
-    });
-
+    
     let atmosphereBadges = [];
     let posesBadges = [];
-
-    const badgeClass = "cursor-help bg-gray-800/80 text-base px-2 py-1 rounded-md border border-gray-600/50 hover:bg-gray-700 transition duration-150";
-
+    
     if (data.poses && Array.isArray(data.poses)) {
         data.poses.forEach(rawTag => {
             const p = rawTag.toLowerCase();
@@ -1026,7 +1015,7 @@ marker.bindPopup(renderPopup, { className: 'custom-popup' });
                 closeAddPanel();
             } catch (err) {
                 console.error("Supabase send error:", err);
-                showToast(`Save error: ${err.message || err}`, 'error');
+                showToast('Failed to save the memory. Please try again.', 'error');
             }
         }
                        
@@ -1038,10 +1027,13 @@ marker.bindPopup(renderPopup, { className: 'custom-popup' });
             const icon = type === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-circle-exclamation text-rose-400';
 
             toast.className = `flex items-center gap-3 px-4 py-3 rounded-xl border ${bgColor} text-white text-sm shadow-xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto`;
-            toast.innerHTML = `
-                <i class="fa-solid ${icon} text-lg"></i>
-                <span>${message}</span>
-            `;
+            const iconElement = document.createElement('i');
+            iconElement.className = `fa-solid ${icon} text-lg`;
+
+            const messageElement = document.createElement('span');
+            messageElement.textContent = String(message ?? '');
+
+            toast.append(iconElement, messageElement);
 
             container.appendChild(toast);
 
