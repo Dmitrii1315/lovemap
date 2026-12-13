@@ -1002,10 +1002,9 @@ marker.bindPopup(renderPopup, {
     className: 'custom-popup',
     minWidth: 180,
     maxWidth: 280,
-    maxHeight: Math.max(
-        140,
-        Math.min(420, Math.floor(window.innerHeight * 0.55))
-    ),
+    maxHeight: window.innerWidth <= 640
+        ? Math.max(140, Math.min(420, Math.floor(window.innerHeight * 0.55)))
+        : Math.max(140, window.innerHeight - 180),
     autoPan: true,
     autoPanPadding: [12, 12]
 });
@@ -1431,13 +1430,19 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             if (!confirm('Are you sure you want to delete this memory?')) return;
 
             try {
-                const { error } = await supabaseClient
+                const { data, error } = await supabaseClient
                     .from('love_markers')
                     .delete()
                     .eq('id', markerId)
-                    .eq('user_id', myUserId); 
+                    .eq('user_id', myUserId)
+                    .select('id');
 
                 if (error) throw error;
+
+                if (!data || data.length === 0) {
+                    showToast('Memory not found or already deleted.', 'error');
+                    return;
+                }
 
                 showToast('Memory deleted successfully!', 'success');
                 

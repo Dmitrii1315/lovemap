@@ -125,22 +125,28 @@
             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3) !important;
             overflow: hidden; 
         }
-        .leaflet-control-geocoder-icon {
+        #map .leaflet-control-geocoder-icon {
             background-color: transparent !important;
-            color: #d1d5db;
-            transition: color 0.2s ease;
+            cursor: pointer;
         }
 
-        .leaflet-control-geocoder-icon:hover {
-            color: #f43f5e;
+        #map .leaflet-control-geocoder-icon::before {
+            background-color: #d1d5db !important;
+            transition: background-color 0.2s ease;
         }
 
-        body.light-theme .leaflet-control-geocoder-icon {
-            color: #374151;
+        #map .leaflet-control-geocoder-icon:hover::before,
+        #map .leaflet-control-geocoder-icon:focus-visible::before {
+            background-color: #f43f5e !important;
         }
 
-        body.light-theme .leaflet-control-geocoder-icon:hover {
-            color: #e11d48;
+        body.light-theme #map .leaflet-control-geocoder-icon::before {
+            background-color: #374151 !important;
+        }
+
+        body.light-theme #map .leaflet-control-geocoder-icon:hover::before,
+        body.light-theme #map .leaflet-control-geocoder-icon:focus-visible::before {
+            background-color: #e11d48 !important;
         }
         .leaflet-control-geocoder-form {
             position: relative !important;
@@ -187,7 +193,6 @@
             background-color: #1f2937 !important;
             border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
             transition: background-color 0.2s ease;
-            padding: 0 !important; 
         }
         .leaflet-control-geocoder-alternatives li:hover {
             background-color: #374151 !important; 
@@ -221,13 +226,11 @@
         body.light-theme .leaflet-control-geocoder-alternatives li {
             background-color: #ffffff !important;
             border-bottom: 1px solid #f3f4f6 !important;
+            color: #374151 !important;
         }
         body.light-theme .leaflet-control-geocoder-alternatives li:hover,
         body.light-theme .leaflet-control-geocoder-selected {
             background-color: #f3f4f6 !important;
-        }
-        body.light-theme .leaflet-control-geocoder-alternatives li {
-            color: #374151 !important;
         }
 
         body.light-theme .leaflet-control-geocoder-alternatives li:hover,
@@ -534,12 +537,20 @@
             width: min(260px, calc(100vw - 80px));
             box-sizing: border-box;
             overflow-wrap: anywhere;
+            min-width: 0;
         }
 
         .custom-popup .leaflet-popup-scrolled {
+            overflow-x: hidden;
+            overflow-y: auto;
             overscroll-behavior: contain;
+            scrollbar-width: thin;
             border-top: 0;
             border-bottom: 0;
+        }
+
+        .custom-popup .leaflet-popup-scrolled .memory-popup-content {
+            max-width: 100%;
         }
 
         @media (max-width: 380px) {
