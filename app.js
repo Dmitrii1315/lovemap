@@ -562,23 +562,13 @@
                 text.textContent = "Dark Theme";
             }
 
-            streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-                maxZoom: 19,
-                className: 'osm-dark-tiles'
-            });
-
-            if (!isSatellite) {
-                map.removeLayer(currentTileLayer);
-                currentTileLayer = streetLayer;
-                map.addLayer(currentTileLayer);
-            } else {
+            if (isSatellite) {
                 const mapToggleBtn = document.querySelector('.map-type-toggle');
+
                 if (mapToggleBtn) {
-                    const themeTile = isDarkTheme 
-                        ? "url('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/4/5/8')" 
+                    mapToggleBtn.style.backgroundImage = isDarkTheme
+                        ? "url('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/4/5/8')"
                         : "url('https://tile.openstreetmap.org/4/8/5.png')";
-                    mapToggleBtn.style.backgroundImage = themeTile;
                 }
             }
         }
@@ -872,7 +862,7 @@ async function loadMarkers() {
     let iconColor = 'text-rose-500';
     let iconHTML = '<i class="fa-solid fa-heart"></i>';
 
-    const safePlaceType = data.place_type ? data.place_type.toLowerCase() : 'secret';
+    const safePlaceType = data.place_type?.toLowerCase() || 'other';
     const safeWhenType = typeof data.when_type === 'string'
     ? data.when_type.toLowerCase()
     : '';
@@ -998,13 +988,14 @@ async function loadMarkers() {
             
             <div class="flex justify-end items-center gap-1.5 mt-2 text-[11px] text-gray-500">
                 <span id="views-count-${data.id}">${data.views || 0}</span>
-                <i class="fa-regular fa-eye"></i> 
+                <i class="fa-regular fa-eye"></i>
             </div>
 
         </div>
+    </div>
     `;
 
-        return popupContent;
+    return popupContent;
 }
 
 marker.bindPopup(renderPopup, {
@@ -1205,7 +1196,7 @@ document.getElementById('marker-form').addEventListener('reset', () => {
 
             allMarkersData.forEach(data => {
                 
-                const place = data.place_type ? data.place_type.toLowerCase() : 'secret';
+                const place = data.place_type?.toLowerCase() || 'other';
                 const when = data.when_type ? data.when_type.toLowerCase() : '';
                 const markerTags = (data.poses || []).map(p => p.toLowerCase());
 

@@ -127,6 +127,20 @@
         }
         .leaflet-control-geocoder-icon {
             background-color: transparent !important;
+            color: #d1d5db;
+            transition: color 0.2s ease;
+        }
+
+        .leaflet-control-geocoder-icon:hover {
+            color: #f43f5e;
+        }
+
+        body.light-theme .leaflet-control-geocoder-icon {
+            color: #374151;
+        }
+
+        body.light-theme .leaflet-control-geocoder-icon:hover {
+            color: #e11d48;
         }
         .leaflet-control-geocoder-form {
             position: relative !important;
