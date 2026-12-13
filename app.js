@@ -982,7 +982,7 @@ async function loadMarkers() {
             ${data.comment ? `<div class="mt-3 text-sm text-gray-300 italic border-t border-gray-700/50 pt-2 break-words">"${escapeHTML(data.comment)}"</div>` : ''}
     
         <div class="mt-2 pt-2 border-t border-gray-700/50">
-            <div id="reactions-container-${data.id}" class="flex flex-wrap items-center gap-1.5 justify-start">
+            <div id="reactions-container-${data.id}" class="relative flex flex-wrap items-center gap-1.5 justify-start">
                 ${generateReactionsHTML(data.id, data.reactions || [])}
             </div>
             
@@ -1001,7 +1001,7 @@ async function loadMarkers() {
 marker.bindPopup(renderPopup, {
     className: 'custom-popup',
     minWidth: 180,
-    maxWidth: 280,
+    maxWidth: 380,
     maxHeight: window.innerWidth <= 640
         ? Math.max(140, Math.min(420, Math.floor(window.innerHeight * 0.55)))
         : Math.max(140, window.innerHeight - 180),
@@ -1509,15 +1509,15 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             });
             
                 const addBtnHtml = `
-                    <div class="relative inline-block reaction-wrapper">
+                    <div class="inline-block reaction-wrapper">
                         
                         <button type="button" onclick="toggleReactionPalette(event, '${markerId}')" 
                             class="reaction-btn border-dashed border-gray-500 hover:border-gray-400 text-gray-400 hover:text-white" title="Add reaction">
                             <i class="fa-regular fa-face-smile"></i><span class="text-xs ml-1">+</span>
                         </button>
                         
-                        <div id="palette-${markerId}" style="display: none;" class="absolute bottom-full left-0 mb-2 p-2 bg-gray-900 rounded-xl border border-gray-700 shadow-2xl z-50">
-                            <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: max-content;">
+                        <div id="palette-${markerId}" style="display: none;" class="reaction-palette absolute bottom-full mb-2 p-2 bg-gray-900 rounded-xl border border-gray-700 shadow-2xl z-50">
+                            <div class="reaction-palette-grid">
                                 ${paletteHtml}
                             </div>
                         </div>
