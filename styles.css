@@ -178,14 +178,18 @@
         .leaflet-control-geocoder-alternatives li:hover {
             background-color: #374151 !important; 
         }
-        .leaflet-control-geocoder-alternatives a {
-            color: #d1d5db !important; 
-            padding: 8px 12px !important; 
-            display: block !important;
-            text-decoration: none !important;
+        .leaflet-control-geocoder-alternatives li {
+            color: #d1d5db !important;
+            padding: 8px 12px !important;
         }
-        .leaflet-control-geocoder-alternatives li:hover a {
-            color: #f43f5e !important; 
+
+        .leaflet-control-geocoder-alternatives li span {
+            color: inherit;
+        }
+
+        .leaflet-control-geocoder-alternatives li:hover,
+        .leaflet-control-geocoder-alternatives li.leaflet-control-geocoder-selected {
+            color: #fb7185 !important;
         }
 
         body.light-theme .leaflet-control-geocoder {
@@ -208,10 +212,12 @@
         body.light-theme .leaflet-control-geocoder-selected {
             background-color: #f3f4f6 !important;
         }
-        body.light-theme .leaflet-control-geocoder-alternatives a {
+        body.light-theme .leaflet-control-geocoder-alternatives li {
             color: #374151 !important;
         }
-        body.light-theme .leaflet-control-geocoder-alternatives li:hover a {
+
+        body.light-theme .leaflet-control-geocoder-alternatives li:hover,
+        body.light-theme .leaflet-control-geocoder-alternatives li.leaflet-control-geocoder-selected {
             color: #e11d48 !important;
         }
         body.light-theme .privacy-btn {
@@ -508,4 +514,26 @@
             font-family: inherit;
             border: 2px solid rgba(255, 255, 255, 0.85);
             box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        .memory-popup-content {
+            width: min(260px, calc(100vw - 80px));
+            box-sizing: border-box;
+            overflow-wrap: anywhere;
+        }
+
+        .custom-popup .leaflet-popup-scrolled {
+            overscroll-behavior: contain;
+            border-top: 0;
+            border-bottom: 0;
+        }
+
+        @media (max-width: 380px) {
+            .custom-popup .leaflet-popup-content {
+                margin: 12px 16px;
+            }
+
+            .memory-popup-content {
+                width: min(240px, calc(100vw - 72px));
+            }
         }

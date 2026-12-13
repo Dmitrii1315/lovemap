@@ -166,50 +166,93 @@
             })();
 
             if (L.Control && L.Control.geocoder) {
+                const photon = L.Control.Geocoder.photon();
+
+                const searchPlaces = (query, { signal } = {}) => {
+                    return photon.geocode(query, { signal });
+                };
+
                 const geocoder = L.Control.geocoder({
-                    geocoder: L.Control.Geocoder.photon(),
+                    geocoder: {
+                        geocode: searchPlaces,
+                        suggest: searchPlaces
+                    },
                     position: 'topleft',
                     defaultMarkGeocode: false,
-                    placeholder: "Enter address or place...",
-                    errorMessage: "Nothing found",
-                    suggestMinLength: 2, 
-                    suggestTimeout: 300,
+                    placeholder: 'Enter address or place...',
+                    errorMessage: 'Nothing found',
+                    suggestMinLength: 2,
+                    suggestTimeout: 400,
                     collapsed: false
                 })
                 .on('markgeocode', function(e) {
-                    const bbox = e.geocode.bbox;
-                    map.flyToBounds(bbox, { duration: 1.5, easeLinearity: 0.25 });
-                    showToast(`Found: ${e.geocode.name.split(',')[0]}`, 'success');
+                    const result = e.geocode;
+
+                    if (!result || !result.center) return;
+
+                    if (result.bbox && result.bbox.isValid()) {
+                        map.flyToBounds(result.bbox, {
+                            duration: 1.5,
+                            easeLinearity: 0.25,
+                            maxZoom: 17
+                        });
+                    } else {
+                        map.flyTo(result.center, 14, {
+                            duration: 1.5
+                        });
+                    }
+
+                    const name = String(result.name || 'Location')
+                        .split(',')[0];
+
+                    showToast(`Found: ${name}`, 'success');
+                })
+                .on('errorsuggest errorgeocode', function(e) {
+                    console.warn('Search request failed:', e.error);
+                    showToast('Search is temporarily unavailable.', 'error');
                 })
                 .addTo(map);
 
                 const geocoderContainer = geocoder.getContainer();
                 const input = geocoderContainer.querySelector('input');
-                const form = geocoderContainer.querySelector('.leaflet-control-geocoder-form') || geocoderContainer.querySelector('form');
+
+                const form = geocoderContainer.querySelector(
+                    '.leaflet-control-geocoder-form'
+                );
 
                 if (input && form) {
-                    const clearBtn = document.createElement('span');
+                    const clearBtn = document.createElement('button');
+
+                    clearBtn.type = 'button';
                     clearBtn.className = 'geocoder-clear-btn';
-                    clearBtn.innerHTML = '&times;';
+                    clearBtn.textContent = '×';
+                    clearBtn.setAttribute('aria-label', 'Clear search');
+
                     form.appendChild(clearBtn);
 
                     input.addEventListener('input', () => {
-                        clearBtn.style.display = input.value.length > 0 ? 'block' : 'none';
+                        clearBtn.style.display = input.value.length
+                            ? 'block'
+                            : 'none';
                     });
 
                     clearBtn.addEventListener('click', () => {
                         input.value = '';
-                        clearBtn.style.display = 'none';
-                        
-                        const alts = geocoderContainer.querySelector('.leaflet-control-geocoder-alternatives');
-                        if (alts) {
-                            alts.innerHTML = '';
-                        }
-                        
+
+                        input.dispatchEvent(
+                            new Event('input', { bubbles: true })
+                        );
+
+                        input.dispatchEvent(
+                            new KeyboardEvent('keydown', {
+                                key: 'Escape',
+                                bubbles: true
+                            })
+                        );
+
                         input.focus();
                     });
                 }
-
             }
 
             L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -558,15 +601,21 @@
         }
 
         function onMapClick(e) {
-            const alts = document.querySelector('.leaflet-control-geocoder-alternatives');
-            if (alts && alts.innerHTML.trim() !== '') {
-                alts.innerHTML = '';
-                const input = document.querySelector('.leaflet-control-geocoder-form input');
-                if (input) {
-                    input.blur();
-                }
-                return; 
-            }
+                    const searchInput = document.querySelector(
+            '.leaflet-control-geocoder-form input'
+        );
+
+        if (searchInput?.getAttribute('aria-expanded') === 'true') {
+            searchInput.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'Escape',
+                    bubbles: true
+                })
+            );
+
+            searchInput.blur();
+            return;
+        }
 
             const openPalettes = Array.from(document.querySelectorAll('[id^="palette-"]')).filter(p => p.style.display !== 'none');
             if (openPalettes.length > 0) {
@@ -891,7 +940,7 @@ async function loadMarkers() {
         : '';
 
     const popupContent = `
-        <div class="p-3 custom-popup w-[260px] max-w-[280px]">
+        <div class="p-2 sm:p-3 custom-popup memory-popup-content">
             <div class="flex items-center justify-between gap-2 border-b border-gray-700 pb-2 mb-3 pr-2">
                 <span title="${placeObj.text}" class="cursor-help font-bold text-rose-400 text-base flex items-center gap-1.5 truncate">
                     ${placeObj.icon} <span class="text-sm font-medium text-gray-200 truncate">${placeObj.text}</span>
@@ -933,7 +982,17 @@ async function loadMarkers() {
         return popupContent;
 }
 
-marker.bindPopup(renderPopup, { className: 'custom-popup' });
+marker.bindPopup(renderPopup, {
+    className: 'custom-popup',
+    minWidth: 180,
+    maxWidth: 280,
+    maxHeight: Math.max(
+        140,
+        Math.min(420, Math.floor(window.innerHeight * 0.55))
+    ),
+    autoPan: true,
+    autoPanPadding: [12, 12]
+});
 
     return marker;
 }
