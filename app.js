@@ -393,6 +393,15 @@
             const pendingMarkerViews = new Set();
 
             map.on('popupopen', async function(e) {
+                const filterPanel = document.querySelector('.filter-panel');
+
+                    if (filterPanel) {
+                        filterPanel.classList.add('hidden');
+
+                        filterPanel.parentElement
+                            .querySelector('.custom-filter-button')
+                            ?.classList.remove('active');
+                    }
                 const marker = e.popup._source;
                 const data = marker && marker.options.markerData;
                 if (!data || data.id == null || !supabaseClient) return;
@@ -596,11 +605,23 @@
             map.addLayer(currentTileLayer);
             
             if (isHeatmapActive && heatLayer) {
-                heatLayer.bringToFront();
+                heatLayer.bringToFront?.();
             }
         }
 
         function onMapClick(e) {
+            const filterPanel = document.querySelector('.filter-panel');
+
+            if (filterPanel && !filterPanel.classList.contains('hidden')) {
+                filterPanel.classList.add('hidden');
+
+                const filterButton = filterPanel.parentElement
+                    .querySelector('.custom-filter-button');
+
+                filterButton?.classList.remove('active');
+
+                return;
+            }
                     const searchInput = document.querySelector(
             '.leaflet-control-geocoder-form input'
         );
@@ -632,7 +653,6 @@
             if (isSavingMarker) return;
 
             const { lat, lng } = e.latlng;
-            const isNewMarker = !tempMarker;
 
             if (tempMarker) {
                 map.removeLayer(tempMarker);
@@ -647,10 +667,6 @@
 
             tempMarker = L.marker([lat, lng], { icon: heartIcon }).addTo(map);
 
-            if (isNewMarker) {
-                document.getElementById('marker-form').reset();
-            }
-
             document.getElementById('form-lat').value = lat;
             document.getElementById('form-lon').value = map.wrapLatLng(e.latlng).lng;
 
@@ -664,11 +680,16 @@
 
         function closeAddPanel() {
             const panel = document.getElementById('add-marker-panel');
+            const form = document.getElementById('marker-form');
+
             panel.classList.add('translate-x-[120%]');
+
             if (tempMarker) {
                 map.removeLayer(tempMarker);
                 tempMarker = null;
             }
+
+            form.reset();
         }
 
         let lastLoadedId = null;
@@ -852,7 +873,9 @@ async function loadMarkers() {
     let iconHTML = '<i class="fa-solid fa-heart"></i>';
 
     const safePlaceType = data.place_type ? data.place_type.toLowerCase() : 'secret';
-    const safeWhenType = data.when_type ? data.when_type.toLowerCase() : 'night';
+    const safeWhenType = typeof data.when_type === 'string'
+    ? data.when_type.toLowerCase()
+    : '';
 
    switch (safePlaceType) {
     case 'home':     iconColor = 'text-amber-500'; iconHTML = '<i class="fa-solid fa-house"></i>'; break;
@@ -902,7 +925,7 @@ async function loadMarkers() {
 
     const whenObj = Object.hasOwn(labelsWhen, safeWhenType)
     ? labelsWhen[safeWhenType]
-    : { icon: "🕒", text: "Unknown" };
+    : null;
 
     let tagsHTML = '';
     
@@ -952,8 +975,9 @@ async function loadMarkers() {
                 </div>
             </div>
         
+            ${whenObj ? `
             <div class="mb-2">
-                <span class="text-[8px] text-gray-400 uppercase tracking-wider block mb-1.5">Time of Day:</span>
+                <span class="text-[10px] text-gray-400 uppercase tracking-wider block mb-1.5">Time of Day:</span>
                 <div class="flex flex-wrap gap-1.5">
                     <span class="inline-flex items-center gap-1.5 bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50">
                         <span class="text-base leading-none">${whenObj.icon}</span>
@@ -961,6 +985,7 @@ async function loadMarkers() {
                     </span>
                 </div>
             </div>
+        ` : ''}
 
             ${tagsHTML}
             
@@ -1199,12 +1224,19 @@ document.getElementById('marker-form').addEventListener('reset', () => {
     });
 
     for (const [id, marker] of Object.entries(markerInstances)) {
-        if (!visibleIds.has(id)) {
-            markersGroup.removeLayers([marker, ...marker.worldCopies]);
-            delete markerInstances[id];
+            if (!visibleIds.has(id)) {
+                markersGroup.removeLayers([marker, ...marker.worldCopies]);
+                delete markerInstances[id];
+            }
+        }
+
+        if (isHeatmapActive && heatLayer) {
+            const { points, max } = getHeatData();
+
+            heatLayer.setOptions({ max });
+            heatLayer.setLatLngs(points);
         }
     }
-}
 
         window.clearAllFilters = function() {
             const filterCheckboxes = document.querySelectorAll('.filter-place, .filter-when, .filter-atmosphere, .filter-pose');
@@ -1219,7 +1251,24 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             document.querySelectorAll('.' + className).forEach(cb => cb.checked = false);
             applyFilters();
         };
+        function getHeatData() {
+            const markers = Object.values(markerInstances);
 
+            const points = markers.flatMap(marker => {
+                const { lat, lng } = marker.getLatLng();
+
+                return [
+                    [lat, lng - 360, 1],
+                    [lat, lng, 1],
+                    [lat, lng + 360, 1]
+                ];
+            });
+
+            return {
+                points,
+                max: Math.max(3, Math.floor(markers.length / 15))
+            };
+        }
         function toggleHeatmap(btn) {
             isHeatmapActive = !isHeatmapActive;
 
@@ -1231,17 +1280,10 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                     map.removeLayer(markersGroup);
                 }
 
-                const heatPoints = allMarkersData.flatMap(m => {
-                    const lat = Number(m.lat);
-                    const lon = map.wrapLatLng([lat, Number(m.lon)]).lng;
-                
-                    return [
-                        [lat, lon - 360, 1],
-                        [lat, lon, 1],
-                        [lat, lon + 360, 1]
-                    ];
-                });
-                const dynamicMax = Math.max(3, Math.floor(allMarkersData.length / 15));
+                const {
+                    points: heatPoints,
+                    max: dynamicMax
+                } = getHeatData();
 
                 const isMobile = window.innerWidth <= 768;
 
