@@ -35,10 +35,31 @@
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
+            initCommentCounter();
             initMap();
             await initSupabase();
             await loadMarkers();
         });
+
+        function initCommentCounter() {
+            const commentField = document.getElementById('form-comment');
+            const counter = document.getElementById('comment-counter');
+
+            function updateCommentCounter() {
+                const limit = commentField.maxLength;
+                const remaining = limit - commentField.value.length;
+
+                counter.textContent = `${remaining}/${limit}`;
+            }
+
+            commentField.addEventListener('input', updateCommentCounter);
+
+            commentField.form.addEventListener('reset', () => {
+                queueMicrotask(updateCommentCounter);
+            });
+
+            updateCommentCounter();
+        }
 
             async function initSupabase() {
                 if (SUPABASE_ANON_KEY === 'INSERT_YOUR_PUBLISHABLE_KEY_HERE' || !SUPABASE_ANON_KEY) {
@@ -1357,7 +1378,10 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             const textarea = document.getElementById('feedback-text');
             const message = textarea.value.trim();
 
-            if (!message) return;
+            if (message.length < 5) {
+                showToast('Please enter at least 5 characters.', 'error');
+                return;
+            }
 
             const originalBtnHTML = btn.innerHTML;
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';

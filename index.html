@@ -365,10 +365,10 @@
 
                 <div>
                     <div class="flex justify-between items-baseline mb-1">
-                        <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Comment / Story</label>
-                        <span class="text-[10px] text-gray-500 font-medium tracking-wide">Max 500 characters</span>
+                        <label for="form-comment" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Comment / Story</label>
+                        <span id="comment-counter" class="text-xs text-gray-400 font-medium tabular-nums">500/500</span>
                     </div>
-                    <textarea id="form-comment" rows="2" maxlength="500" placeholder="Describe what happened here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-rose-500 text-sm mb-1.5"></textarea>
+                    <textarea id="form-comment" rows="2" maxlength="500" aria-describedby="comment-counter" placeholder="Describe what happened here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-rose-500 text-sm mb-1.5"></textarea>
                     
                     <div class="flex items-start gap-1.5 text-rose-400/80 text-[10px] leading-tight">
                         <i class="fa-solid fa-shield-halved mt-0.5"></i>
@@ -462,7 +462,7 @@
                 <input type="hidden" id="report-marker-id">
                 
                 <div>
-                    <textarea id="report-text" rows="4" required maxlength="500" placeholder="Type your reason here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-sm"></textarea>
+                    <textarea id="report-text" rows="4" required maxlength="5000" placeholder="Type your reason here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-sm"></textarea>
                 </div>
                 
                 <button type="submit" id="report-submit-btn" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2.5 rounded-xl transition duration-150 transform active:scale-95 shadow-lg flex items-center justify-center gap-2">
@@ -486,7 +486,7 @@
                 <p class="text-xs text-gray-400">Found a bug? Have an idea? Just want to say hi? Leave an anonymous message below.</p>
                 
                 <div>
-                    <textarea id="feedback-text" rows="4" required maxlength="1000" placeholder="Type your message here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm"></textarea>
+                    <textarea id="feedback-text" rows="4" required minlength="5" maxlength="5000" placeholder="Type your message here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm"></textarea>
                 </div>
                 <div style="display:none !important;" aria-hidden="true">
                     <input type="text" id="bot-field" autocomplete="off" tabindex="-1">
