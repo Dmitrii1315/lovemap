@@ -139,7 +139,13 @@
     const overviewPadding = L.point(16, 16);
     
     function getOverviewZoom() {
-      return map.getBoundsZoom(overviewBounds, false, overviewPadding.multiplyBy(2));
+        return Math.floor(
+            map.getBoundsZoom(
+                overviewBounds,
+                false,
+                overviewPadding.multiplyBy(2)
+            )
+        );
     }
     
     map.fitBounds(overviewBounds, { padding: overviewPadding });
