@@ -1154,8 +1154,20 @@ marker.bindPopup(renderPopup, {
 
                 closeAddPanel();
             } catch (err) {
-                console.error("Supabase send error:", err);
-                showToast('Failed to save the memory. Please try again.', 'error');
+                if (err?.code === 'LM015') {
+                    showToast(
+                        'Please wait 15 seconds before adding a new marker.',
+                        'error'
+                    );
+                    return;
+                }
+
+                console.error('Supabase send error:', err);
+
+                showToast(
+                    'Failed to save the memory. Please try again.',
+                    'error'
+                );
             }
         }
                        
