@@ -15,19 +15,19 @@
     </script>
 
     <meta property="og:site_name" content="LoveMap">
-    <title>LoveMap - Anonymous Map of Romantic Places & Memories</title>
+    <title>LoveMap - A World Map of Romantic Places & Memories</title>
 
     <link rel="icon" type="image/png" href="https://lovemap.it.com/logo.png">
 
     <meta name="google-site-verification" content="wTPLRI8xGihDCQIIQE7dIOMbpLivT-SZ2zlSuxmII9M" />
 
-    <meta name="description" content="Discover and share anonymous romantic memories, extreme spots, and cozy places on LoveMap. An interactive map of human desire and love stories.">
-    <meta name="keywords" content="lovemap, love map, romantic places map, anonymous love stories, romantic spots, Geography of Desire">
+    <meta name="description" content="Explore romantic places and real stories from around the world. Drop a pin, share a memory, and discover the geography of desire. No sign-in required.">
+    <meta name="keywords" content="lovemap, love map, romantic places map, real love stories, romantic spots, Geography of Desire">
     
     <link rel="canonical" href="https://lovemap.it.com/">
 
-    <meta property="og:title" content="LoveMap - Anonymous Map of Romantic Places">
-    <meta property="og:description" content="Share and explore anonymous romantic spots and memories around the world.">
+    <meta property="og:title" content="LoveMap - The Geography of Desire">
+    <meta property="og:description" content="Every pin tells a story. Explore romantic places around the world and share your own. No sign-in. No email.">
     <meta property="og:url" content="https://lovemap.it.com/">
     <meta property="og:type" content="website">
 
@@ -372,7 +372,7 @@
                     
                     <div class="flex items-start gap-1.5 text-rose-400/80 text-[10px] leading-tight">
                         <i class="fa-solid fa-shield-halved mt-0.5"></i>
-                        <span>Please do not include real names or contact info. The project is completely anonymous.</span>
+                        <span>Your story is public. Please leave out real names, contact details and exact addresses.</span>
                     </div>
                 </div>
              
@@ -404,15 +404,15 @@
                 <div class="space-y-4 text-sm text-gray-300">
                     <div class="flex items-start gap-3">
                         <div class="bg-gray-700 p-1.5 rounded-lg text-emerald-400 mt-0.5"><i class="fa-solid fa-cookie-bite"></i></div>
-                        <p>We <strong>do not use cookies</strong> for tracking. Analytics are powered by privacy-friendly Umami.</p>
+                        <p>We use Umami for analytics. External map and location services may receive your IP address.</p>
                     </div>
                     <div class="flex items-start gap-3">
                         <div class="bg-gray-700 p-1.5 rounded-lg text-blue-400 mt-0.5"><i class="fa-solid fa-user-ninja"></i></div>
-                        <p>We <strong>do not collect personal data</strong> (no emails, names, or logins are required).</p>
+                        <p><strong>No name or email is required.</strong> We use a user ID and a browser session to manage your markers and reactions.</p>
                     </div>
                     <div class="flex items-start gap-3">
                         <div class="bg-gray-700 p-1.5 rounded-lg text-amber-500 mt-0.5"><i class="fa-solid fa-location-dot"></i></div>
-                        <p>Coordinates for the "Home" category are <strong>intentionally offset</strong> to protect your safety and identity.</p>
+                        <p>Stories and pins are public. Home locations are randomly shifted by <strong>100–150 meters</strong> before being saved.</p>
                     </div>
                 </div>
 
@@ -435,11 +435,11 @@
             </div>
             
             <div class="space-y-4 text-sm text-gray-300 leading-relaxed">
-                <p><strong>LoveMap</strong> is an anonymous, crowd-sourced project designed to map, define, and showcase the most passionate, hot, and romantic places on Earth.</p>
+                <p><strong>LoveMap</strong> is a community-driven map of the most passionate, intimate and romantic places on Earth.</p>
                 <p>Our goal is to reveal where and how people experience true chemistry. Whether it's a cozy night in, a spontaneous adventure, or an unforgettable spot in the city — every memory helps chart the geography of human desire.</p>
                 <div class="bg-gray-900/50 p-3 rounded-lg border border-gray-700 mt-2">
-                    <p class="text-xs text-rose-400 font-semibold mb-1"><i class="fa-solid fa-lock"></i> 100% Anonymous</p>
-                    <p class="text-xs">No registration, no emails, no tracking. Just pure memories. We even blur exact home coordinates for your safety.</p>
+                    <p class="text-xs text-rose-400 font-semibold mb-1"><i class="fa-solid fa-lock"></i> No Sign-In. No Email.</p>
+                    <p class="text-xs">Drop a pin. Share a memory. Leave your name out of it.</p>
                 </div>
             </div>
         </div>
@@ -462,7 +462,7 @@
                 <input type="hidden" id="report-marker-id">
                 
                 <div>
-                    <textarea id="report-text" rows="4" required maxlength="5000" placeholder="Type your reason here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-sm"></textarea>
+                    <textarea id="report-text" aria-label="Reason for reporting this marker" rows="4" required maxlength="5000" placeholder="Type your reason here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-sm"></textarea>
                 </div>
                 
                 <button type="submit" id="report-submit-btn" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2.5 rounded-xl transition duration-150 transform active:scale-95 shadow-lg flex items-center justify-center gap-2">
@@ -483,10 +483,10 @@
             </div>
             
             <form onsubmit="submitFeedback(event)" class="space-y-4">
-                <p class="text-xs text-gray-400">Found a bug? Have an idea? Just want to say hi? Leave an anonymous message below.</p>
+                <p class="text-xs text-gray-400">Found a bug? Have an idea? Just want to say hi? Leave a message below. No email needed.</p>
                 
                 <div>
-                    <textarea id="feedback-text" rows="4" required minlength="5" maxlength="5000" placeholder="Type your message here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm"></textarea>
+                    <textarea id="feedback-text" aria-label="Feedback message" rows="4" required minlength="5" maxlength="5000" placeholder="Type your message here..." class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm"></textarea>
                 </div>
                 <div style="display:none !important;" aria-hidden="true">
                     <input type="text" id="bot-field" autocomplete="off" tabindex="-1">
