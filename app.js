@@ -1027,7 +1027,8 @@ marker.bindPopup(renderPopup, {
         ? Math.max(140, Math.min(420, Math.floor(window.innerHeight * 0.55)))
         : Math.max(140, window.innerHeight - 180),
     autoPan: true,
-    autoPanPadding: [12, 12]
+    autoPanPadding: [12, 12],
+    autoPanPaddingTopLeft: [12, window.innerWidth <= 380 ? 72 : 12]
 });
 
     return marker;
@@ -1591,7 +1592,9 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                         const { error } = await supabaseClient
                             .from('marker_reactions')
                             .delete()
-                            .eq('id', existingReaction.id);
+                            .eq('id', existingReaction.id)
+                            .select('id')
+                            .single();
                         
                         if (error) throw error;
                         
@@ -1600,7 +1603,9 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                         const { error } = await supabaseClient
                             .from('marker_reactions')
                             .update({ reaction: emoji })
-                            .eq('id', existingReaction.id);
+                            .eq('id', existingReaction.id)
+                            .select('id')
+                            .single();
 
                         if (error) throw error;
 
