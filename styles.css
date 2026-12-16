@@ -245,6 +245,12 @@
         body.light-theme .privacy-btn:hover {
             color: #e11d48 !important;
         }
+        .modal-content {
+            max-height: calc(100vh - 2rem);
+            max-height: calc(100dvh - 2rem);
+            overflow-y: auto;
+            overscroll-behavior: contain;
+        }        
         body.light-theme #privacy-modal-content {
             background-color: #ffffff !important;
             border-color: #e5e7eb !important;

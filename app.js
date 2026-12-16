@@ -1347,11 +1347,14 @@ document.getElementById('marker-form').addEventListener('reset', () => {
         
         function openModal(modalId) {
             const modal = document.getElementById(modalId);
-            const content = modal.querySelector('.modal-content') || modal.children[0];
+            const content = modal.querySelector('.modal-content');
+
+            clearTimeout(modal.transitionTimer);
+
             modal.classList.remove('hidden');
             modal.classList.add('flex');
-            
-            setTimeout(() => {
+
+            modal.transitionTimer = setTimeout(() => {
                 modal.classList.remove('opacity-0');
                 content.classList.remove('scale-95');
                 content.classList.add('scale-100');
@@ -1360,13 +1363,15 @@ document.getElementById('marker-form').addEventListener('reset', () => {
 
         function closeModal(modalId) {
             const modal = document.getElementById(modalId);
-            const content = modal.querySelector('.modal-content') || modal.children[0];
-            
+            const content = modal.querySelector('.modal-content');
+
+            clearTimeout(modal.transitionTimer);
+
             modal.classList.add('opacity-0');
             content.classList.remove('scale-100');
             content.classList.add('scale-95');
-            
-            setTimeout(() => {
+
+            modal.transitionTimer = setTimeout(() => {
                 modal.classList.remove('flex');
                 modal.classList.add('hidden');
             }, 300);
