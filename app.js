@@ -1376,6 +1376,24 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                 modal.classList.add('hidden');
             }, 300);
         }
+        
+                const modalIds = ['about-modal', 'feedback-modal', 'privacy-modal', 'report-modal'];
+
+                for (const id of modalIds) {
+                    const modal = document.getElementById(id);
+                    let startedOnBackdrop = false;
+
+                    modal.addEventListener('pointerdown', event => {
+                        startedOnBackdrop = event.target === modal;
+                    });
+
+                    modal.addEventListener('click', event => {
+                        if (startedOnBackdrop && event.target === modal) {
+                            closeModal(id);
+                        }
+                        startedOnBackdrop = false;
+                    });
+                }
 
         function openPrivacyModal() { openModal('privacy-modal'); }
         function closePrivacyModal() { closeModal('privacy-modal'); }
