@@ -382,7 +382,7 @@
             </form>
         </div>
 
-        <div id="toast-container" class="absolute bottom-5 left-1/2 transform -translate-x-1/2 z-[1000] flex flex-col gap-2 pointer-events-none"></div>
+        <div id="toast-container" role="status" class="absolute bottom-5 left-1/2 transform -translate-x-1/2 z-[2100] flex flex-col gap-2 pointer-events-none"></div>
         
         <div class="absolute bottom-4 left-4 z-[1000]">
             <button onclick="openPrivacyModal()" class="privacy-btn text-xs text-gray-400 hover:text-rose-400 bg-gray-900/90 hover:bg-gray-800 backdrop-blur-md px-4 py-1.5 rounded-full border border-gray-700 shadow-lg transition-all duration-200">
@@ -456,7 +456,7 @@
                 </button>
             </div>
             
-            <form onsubmit="submitReport(event)" class="space-y-4">
+            <form autocomplete="off" onsubmit="submitMessage(event, 'report')" class="space-y-4">
                 <p class="text-xs text-gray-400">Please specify the reason for reporting this marker (e.g., spam, forbidden content):</p>
                 
                 <input type="hidden" id="report-marker-id">
@@ -482,7 +482,7 @@
                 </button>
             </div>
             
-            <form onsubmit="submitFeedback(event)" class="space-y-4">
+            <form autocomplete="off" onsubmit="submitMessage(event, 'feedback')" class="space-y-4">
                 <p class="text-xs text-gray-400">Found a bug? Have an idea? Just want to say hi? Leave a message below. No email needed.</p>
                 
                 <div>
@@ -498,7 +498,7 @@
         </div>
     </div>
 
-    <script defer src="./app.js?v=4"
+    <script defer src="./app.js?v=5"
         onerror="document.getElementById('map-load-text').textContent='The main features could not be loaded. Please refresh the page to try again.'"></script>
 </body>
 </html>

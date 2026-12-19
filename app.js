@@ -15,7 +15,7 @@
         let isDarkTheme = true;
         let allMarkersData = []; 
         let lastSubmitTime = 0;   
-        let markerInstances = {};  
+        const markerInstances = Object.create(null); 
 
         let heatLayer = null;
         let isHeatmapActive = false;
@@ -355,7 +355,7 @@
                             </div>
                         </div>
                         <div class="filters-actions mt-4 border-t border-gray-700/50 pt-4">
-                            <button type="button" onclick="clearAllFilters()" class="w-full bg-gray-800 hover:bg-rose-600 border border-gray-600 hover:border-rose-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md text-sm">
+                            <button type="button" onclick="clearFilters()" class="w-full bg-gray-800 hover:bg-rose-600 border border-gray-600 hover:border-rose-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md text-sm">
                                 Clear filters
                             </button>
                         </div>
@@ -910,8 +910,8 @@ async function loadMarkers() {
         markerData: data 
     });
     
-    let atmosphereBadges = [];
-    let posesBadges = [];
+    const atmosphereBadges = [];
+    const posesBadges = [];
     
     if (data.poses && Array.isArray(data.poses)) {
         data.poses.forEach(rawTag => {
@@ -1179,7 +1179,7 @@ marker.bindPopup(renderPopup, {
             const bgColor = type === 'success' ? 'bg-emerald-900/90 border-emerald-500' : 'bg-rose-900/90 border-rose-500';
             const icon = type === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-circle-exclamation text-rose-400';
 
-            toast.className = `flex items-center gap-3 px-4 py-3 rounded-xl border ${bgColor} text-white text-sm shadow-xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto`;
+            toast.className = `flex items-center gap-3 px-4 py-3 rounded-xl border ${bgColor} text-white text-sm shadow-xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-none`;
             const iconElement = document.createElement('i');
             iconElement.className = `fa-solid ${icon} text-lg`;
 
@@ -1262,19 +1262,14 @@ document.getElementById('marker-form').addEventListener('reset', () => {
         }
     }
 
-        window.clearAllFilters = function() {
-            const filterCheckboxes = document.querySelectorAll('.filter-place, .filter-when, .filter-atmosphere, .filter-pose');
-            
-            filterCheckboxes.forEach(checkbox => {
-                checkbox.checked = false;
-            });
-            applyFilters();
-        };
+        function clearFilters(className) {
+            const selector = className
+                ? '.' + className
+                : '.filter-place, .filter-when, .filter-atmosphere, .filter-pose';
 
-        window.clearFilters = function(className) {
-            document.querySelectorAll('.' + className).forEach(cb => cb.checked = false);
+            document.querySelectorAll(selector).forEach(cb => cb.checked = false);
             applyFilters();
-        };
+        }
         function getHeatData() {
             const markers = Object.values(markerInstances);
 
@@ -1334,6 +1329,11 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                 btn.innerHTML = '<i class="fa-solid fa-fire text-lg"></i>';
                 
                 if (heatLayer) {
+                    if (heatLayer._frame != null) {
+                        L.Util.cancelAnimFrame(heatLayer._frame);
+                        heatLayer._frame = null;
+                    }
+
                     map.removeLayer(heatLayer);
                     heatLayer = null;
                 }
@@ -1398,90 +1398,82 @@ document.getElementById('marker-form').addEventListener('reset', () => {
         function openPrivacyModal() { openModal('privacy-modal'); }
         function closePrivacyModal() { closeModal('privacy-modal'); }
 
-        async function submitFeedback(e) {
-            e.preventDefault();
-            
-            const botField = document.getElementById('bot-field').value;
-            if (botField) {
+        function reportMarker(markerId) {
+            const field = document.getElementById('report-marker-id');
+            const id = String(markerId);
+
+            if (field.value !== id) {
+                document.getElementById('report-text').value = '';
+                field.value = id;
+            }
+
+            openModal('report-modal');
+        }
+
+        async function submitMessage(event, type) {
+            event.preventDefault();
+
+            const btn = document.getElementById(type + '-submit-btn');
+            if (btn.disabled) return;
+
+            const textarea = document.getElementById(type + '-text');
+            const original = textarea.value;
+            const text = original.trim();
+            const isReport = type === 'report';
+            const markerField = document.getElementById('report-marker-id');
+            const markerId = markerField.value;
+            const bot = document.getElementById('bot-field');
+            const modalId = type + '-modal';
+
+            if (!isReport && bot.value) {
+                bot.value = '';
+                textarea.value = '';
+                closeModal(modalId);
                 showToast('Thank you! Your feedback has been sent.', 'success');
-                document.getElementById('feedback-text').value = '';
-                document.getElementById('bot-field').value = '';
-                closeModal('feedback-modal');
                 return;
             }
 
-            const btn = document.getElementById('feedback-submit-btn');
-            const textarea = document.getElementById('feedback-text');
-            const message = textarea.value.trim();
+            if (isReport && (!markerId || !text)) {
+                showToast('Please enter a reason.', 'error');
+                return;
+            }
 
-            if (message.length < 5) {
+            if (!isReport && text.length < 5) {
                 showToast('Please enter at least 5 characters.', 'error');
                 return;
             }
 
-            const originalBtnHTML = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+            const label = btn.innerHTML;
             btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
 
             try {
-                const { error } = await supabaseClient
-                    .from('feedback')
-                    .insert([{ message: message }]);
+                const { error } = isReport
+                    ? await supabaseClient.from('marker_reports').insert([{
+                        marker_id: markerId, reason: text, reported_by: myUserId
+                    }])
+                    : await supabaseClient.from('feedback').insert([{ message: text }]);
 
                 if (error) throw error;
 
-                showToast('Thank you! Your feedback has been sent.', 'success');
+                showToast(isReport
+                    ? 'Report sent successfully. Thank you for keeping the map safe!'
+                    : 'Thank you! Your feedback has been sent.', 'success');
+
+                if (isReport && markerField.value !== markerId) return;
+                if (textarea.value !== original) return;
+
                 textarea.value = '';
-                closeModal('feedback-modal');
-            } catch (err) {
-                console.error("Feedback error:", err);
-                showToast('Failed to send feedback. Please try again.', 'error');
+                const modal = document.getElementById(modalId);
+                if (modal.classList.contains('opacity-0')) return;
+
+                closeModal(modalId);
+                if (isReport) map.closePopup();
+            } catch (error) {
+                console.error('Submission failed:', error);
+                showToast('Failed to send ' + type + '. Please try again.', 'error');
             } finally {
-                btn.innerHTML = originalBtnHTML;
-                btn.disabled = false;
-            }
-        }
-         
-        function reportMarker(markerId) {
-            document.getElementById('report-marker-id').value = markerId;
-            document.getElementById('report-text').value = '';
-            openModal('report-modal');
-        }
-
-        async function submitReport(e) {
-            e.preventDefault();
-            
-            const markerId = document.getElementById('report-marker-id').value;
-            const textarea = document.getElementById('report-text');
-            const reason = textarea.value.trim();
-            const btn = document.getElementById('report-submit-btn');
-
-            if (!reason || !markerId) return;
-
-            const originalBtnHTML = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
-            btn.disabled = true;
-
-            try {
-                const { error } = await supabaseClient
-                    .from('marker_reports')
-                    .insert([{ 
-                        marker_id: markerId, 
-                        reason: reason, 
-                        reported_by: myUserId 
-                    }]);
-
-                if (error) throw error;
-
-                showToast('Report sent successfully. Thank you for keeping the map safe!', 'success');
-                closeModal('report-modal');
-                map.closePopup();
-                
-            } catch (err) {
-                console.error("Report error:", err);
-                showToast('Failed to send report. Please try again.', 'error');
-            } finally {
-                btn.innerHTML = originalBtnHTML;
+                btn.innerHTML = label;
                 btn.disabled = false;
             }
         }
@@ -1543,10 +1535,17 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             let activeHtml = '';
             let paletteHtml = '';
             
+            const counts = new Map();
+            let myReaction = null;
+
+            for (const item of reactionsArray) {
+                counts.set(item.reaction, (counts.get(item.reaction) || 0) + 1);
+                if (item.user_id === myUserId) myReaction = item.reaction;
+            }
+
             AVAILABLE_REACTIONS.forEach(emoji => {
-                const count = reactionsArray.filter(r => r.reaction === emoji).length;
-                const myReaction = reactionsArray.find(r => r.user_id === myUserId && r.reaction === emoji);
-                const isActiveClass = myReaction ? 'active' : '';
+                const count = counts.get(emoji) || 0;
+                const isActiveClass = myReaction === emoji ? 'active' : '';
                 
                 if (count > 0) {
                     activeHtml += `
@@ -1678,16 +1677,16 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             }
         }
 
-        function shareMarker(markerId) {
-            const url = new URL(window.location.href);
+        async function shareMarker(markerId) {
+            const url = new URL(location.pathname, location.origin);
             url.searchParams.set('marker', markerId);
-            
-            navigator.clipboard.writeText(url.toString()).then(() => {
+
+            try {
+                await navigator.clipboard.writeText(url.href);
                 showToast('Link copied to clipboard!', 'success');
-            }).catch(err => {
-                console.error('Failed to copy: ', err);
-                showToast('Failed to copy link', 'error');
-            });
+            } catch {
+                window.prompt('Copy this link:', url.href);
+            }
         }
         document.addEventListener('click', function(event) {
             if (event.target.closest('.leaflet-container') && !event.target.closest('.leaflet-popup')) {
