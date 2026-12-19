@@ -3,10 +3,6 @@
             margin-right: 10px;
         }
         
-        #map {
-            height: calc(100dvh - 64px);
-            z-index: 1;
-        }
         .custom-popup .leaflet-popup-content-wrapper {
             background: #1f2937;
             color: #ffffff;
@@ -34,88 +30,88 @@
         }
 
         body.light-theme {
-            background-color: #f3f4f6 !important;
-            color: #1f2937 !important;
+            background-color: #f3f4f6;
+            color: #1f2937;
         }
         body.light-theme header {
-            background-color: #ffffff !important;
-            border-color: #e5e7eb !important;
+            background-color: #ffffff;
+            border-color: #e5e7eb;
         }
         body.light-theme #add-marker-panel {
-            background-color: rgba(255, 255, 255, 0.95) !important;
-            border-color: #e5e7eb !important;
-            color: #1f2937 !important;
+            background-color: rgba(255, 255, 255, 0.95);
+            border-color: #e5e7eb;
+            color: #1f2937;
         }
         body.light-theme #add-marker-panel .bg-gray-900\/50 {
-            background-color: #f3f4f6 !important;
-            border-color: #e5e7eb !important;
+            background-color: #f3f4f6;
+            border-color: #e5e7eb;
         }
 
         body.light-theme #add-marker-panel input[type="checkbox"] {
-            background-color: #ffffff !important;
-            border-color: #d1d5db !important;
+            background-color: #ffffff;
+            border-color: #d1d5db;
         }
 
         body.light-theme #add-marker-panel .text-gray-400 {
-            color: #6b7280 !important;
+            color: #6b7280;
         }
 
         body.light-theme #add-marker-panel .text-rose-400\/80 {
-            color: #e11d48 !important;
+            color: #e11d48;
         }
 
         body.light-theme .custom-popup span.text-gray-200 {
-            color: #1f2937 !important;
+            color: #1f2937;
         }
 
         body.light-theme .custom-popup .bg-gray-800\/80 {
-            background-color: #f3f4f6 !important;
-            border-color: #e5e7eb !important;
+            background-color: #f3f4f6;
+            border-color: #e5e7eb;
         }
 
         body.light-theme .custom-popup .bg-gray-800\/80 .text-gray-200 {
-            color: #374151 !important;
+            color: #374151;
         }
 
         body.light-theme .custom-popup span.text-\[8px\] {
-            color: #6b7280 !important;
+            color: #6b7280;
         }
 
         body.light-theme .custom-popup .text-gray-300 {
-            color: #4b5563 !important; 
+            color: #4b5563; 
         }
 
         body.light-theme .custom-popup .border-gray-700\/50 {
-            border-color: #e5e7eb !important;
+            border-color: #e5e7eb;
         }
 
         body.light-theme [id^="palette-"] {
-            background-color: #ffffff !important;
-            border-color: #e5e7eb !important;
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1) !important;
+            background-color: #ffffff;
+            border-color: #e5e7eb;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
         }
 
         body.light-theme [id^="palette-"] button {
-            background-color: #f9fafb !important;
-            border-color: #e5e7eb !important;
+            background-color: #f9fafb;
+            border-color: #e5e7eb;
         }
 
         body.light-theme [id^="palette-"] button:hover {
-            background-color: #f3f4f6 !important;
-            border-color: #e11d48 !important;
+            background-color: #f3f4f6;
+            border-color: #e11d48;
         }
 
         body.light-theme select,
         body.light-theme textarea {
-            background-color: #f9fafb !important;
-            border-color: #d1d5db !important;
-            color: #111827 !important;
+            background-color: #f9fafb;
+            border-color: #d1d5db;
+            color: #111827;
         }
         body.light-theme .custom-popup .leaflet-popup-content-wrapper,
         body.light-theme .custom-popup .leaflet-popup-tip {
-            background: #ffffff !important;
-            color: #1f2937 !important;
-            border-color: #f43f5e !important;
+            background: #ffffff;
+            color: #1f2937;
+            border-color: #f43f5e;
         }
 
         .leaflet-control-geocoder {
@@ -188,18 +184,17 @@
             box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5) !important;
             margin-top: 0 !important;
         }
-        .leaflet-control-geocoder-alternatives li,
-        .leaflet-control-geocoder-selected {
-            background-color: #1f2937 !important;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
-            transition: background-color 0.2s ease;
-        }
-        .leaflet-control-geocoder-alternatives li:hover {
-            background-color: #374151 !important; 
-        }
         .leaflet-control-geocoder-alternatives li {
+            background-color: #1f2937 !important;
+            border-bottom: 1px solid rgba(255,255,255,0.05) !important;
+            transition: background-color 0.2s ease;
             color: #d1d5db !important;
             padding: 8px 12px !important;
+        }
+
+        .leaflet-control-geocoder-alternatives li:hover,
+        .leaflet-control-geocoder-alternatives li.leaflet-control-geocoder-selected {
+            background-color: #374151 !important;
         }
 
         .leaflet-control-geocoder-alternatives li span {
@@ -229,10 +224,9 @@
             color: #374151 !important;
         }
         body.light-theme .leaflet-control-geocoder-alternatives li:hover,
-        body.light-theme .leaflet-control-geocoder-selected {
+        body.light-theme .leaflet-control-geocoder-alternatives li.leaflet-control-geocoder-selected {
             background-color: #f3f4f6 !important;
         }
-
         body.light-theme .leaflet-control-geocoder-alternatives li:hover,
         body.light-theme .leaflet-control-geocoder-alternatives li.leaflet-control-geocoder-selected {
             color: #e11d48 !important;
@@ -251,14 +245,9 @@
             overflow-y: auto;
             overscroll-behavior: contain;
         }        
-        body.light-theme #privacy-modal-content {
-            background-color: #ffffff !important;
-            border-color: #e5e7eb !important;
-        }
         body.light-theme #privacy-modal-content p {
             color: #374151 !important;
         }
-        body.light-theme #privacy-modal-content .border-b,
         body.light-theme #privacy-modal-content .border-t {
             border-color: #f3f4f6 !important;
         }
@@ -347,26 +336,26 @@
                 transform-origin: bottom left;
             }
 
-        .map-type-toggle {
-            width: 76px !important;
-            height: 76px !important;
-            border-radius: 12px !important;
-            border: 2px solid #ffffff !important;
-            box-shadow: 0 4px 8px rgba(0,0,0,0.4) !important;
+        #map .map-type-toggle {
+            width: 76px;
+            height: 76px;
+            border-radius: 12px;
+            border: 2px solid #fff;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.4);
             cursor: pointer;
             background-size: cover;
             background-position: center;
-            transition: transform 0.2s ease, border-color 0.2s;
             position: relative;
             overflow: hidden;
-            margin-bottom: 10px !important;
             background-color: #1f2937;
+            transition: transform 0.2s ease, border-color 0.2s;
         }
-        body.light-theme .map-type-toggle {
-            border-color: #ffffff;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);
+
+        body.light-theme #map .map-type-toggle {
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.2);
         }
-        .map-type-toggle:hover {
+
+        #map .map-type-toggle:hover {
             transform: scale(1.05);
             border-color: #f43f5e;
         }
@@ -381,22 +370,6 @@
             text-align: center;
             padding: 3px 0;
             font-weight: 600;
-        }
-
-        body.light-theme .adaptive-btn {
-            background-color: #ffffff !important;
-            color: #1f2937 !important;
-            border: 1px solid #d1d5db !important;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1) !important;
-        }
-
-        body.light-theme .adaptive-btn:hover {
-            background-color: #f3f4f6 !important;
-            border-color: #9ca3af !important;
-        }
-        
-        body.light-theme .adaptive-btn i {
-            color: #1f2937 !important;
         }
 
         body.light-theme header nav a,
@@ -531,7 +504,7 @@
         .marker-cluster-small div,
         .marker-cluster-medium div,
         .marker-cluster-large div {
-            background-color: #f43f5e; 
+            background-color: #be123c; 
             color: white;
             font-weight: bold;
             font-family: inherit;
@@ -594,4 +567,30 @@
             min-width: 0;
             padding: 4px;
             font-size: 18px;
+        }
+
+        body.light-theme .filter-panel .text-gray-400,
+        body.light-theme .modal-content .text-gray-400,
+        body.light-theme .custom-popup span.text-gray-400 {
+            color: #4b5563;
+        }
+
+        body.light-theme .filter-panel button.text-gray-400:hover,
+        body.light-theme .modal-content button.text-gray-400:hover {
+            color: #be123c;
+        }
+
+        :root body :is(button, a, textarea, select, input):focus-visible {
+            outline: 2px solid #fda4af;
+            outline-offset: 2px;
+        }
+
+        :root body.light-theme :is(button, a, textarea, select, input):focus-visible {
+            outline-color: #be123c;
+        }
+        @media (max-height: 480px) {
+            .reaction-palette-grid button {
+                height: 28px;
+                padding: 0;
+            }
         }

@@ -53,9 +53,9 @@
         border-radius: 6px; font: 14px Arial, sans-serif;
     }
     </style>
-    <link rel="stylesheet" href="./styles.css?v=4">
     <link rel="stylesheet" href="./map-lib/MarkerCluster.css" />
     <link rel="stylesheet" href="./map-lib/MarkerCluster.Default.css" />
+    <link rel="stylesheet" href="./styles.css?v=5">
     
     <script defer src="./map-lib/leaflet.markercluster.js"></script>
 
@@ -85,11 +85,11 @@
                 
                 <button onclick="openModal('about-modal')" class="text-gray-300 hover:text-rose-400 text-sm font-semibold transition-colors flex items-center gap-1.5">
                     <i class="fa-solid fa-circle-info text-lg sm:text-sm"></i>
-                    <span class="hidden sm:inline">About</span>
+                    <span class="sr-only sm:not-sr-only">About</span>
                 </button>
                 <button onclick="openModal('feedback-modal')" class="text-gray-300 hover:text-rose-400 text-sm font-semibold transition-colors flex items-center gap-1.5">
                     <i class="fa-solid fa-comment-dots text-lg sm:text-sm"></i>
-                    <span class="hidden sm:inline">Feedback</span>
+                    <span class="sr-only sm:not-sr-only">Feedback</span>
                 </button>
             </nav>
 
@@ -97,7 +97,7 @@
 
             <button onclick="toggleTheme()" id="theme-toggle-btn" class="flex items-center gap-2 bg-gray-800 hover:bg-gray-700 text-gray-100 px-3 py-1.5 rounded-xl border border-gray-600 shadow-md hover:shadow-gray-900/50 text-xs font-semibold transition-all duration-200 active:scale-95">
                 <i id="theme-toggle-icon" class="fa-solid fa-sun text-amber-400 text-sm"></i>
-                <span id="theme-toggle-text" class="hidden sm:inline">Light Theme</span>
+                <span id="theme-toggle-text" class="sr-only sm:not-sr-only">Light Theme</span>
             </button>
         </div>
     </header>
@@ -396,7 +396,7 @@
                     <h2 class="text-lg font-bold text-rose-400 flex items-center gap-2">
                         <i class="fa-solid fa-shield-heart"></i> Privacy Policy
                     </h2>
-                    <button onclick="closePrivacyModal()" class="text-gray-400 hover:text-white transition">
+                    <button aria-label="Close privacy policy" onclick="closePrivacyModal()" class="text-gray-400 hover:text-white transition">
                         <i class="fa-solid fa-xmark text-xl"></i>
                     </button>
                 </div>
@@ -429,7 +429,7 @@
                 <h2 class="text-xl font-bold text-rose-400 flex items-center gap-2">
                     <i class="fa-solid fa-map-location-dot"></i> About LoveMap
                 </h2>
-                <button onclick="closeModal('about-modal')" class="text-gray-400 hover:text-white transition">
+                <button aria-label="Close about" onclick="closeModal('about-modal')" class="text-gray-400 hover:text-white transition">
                     <i class="fa-solid fa-xmark text-xl"></i>
                 </button>
             </div>
@@ -451,7 +451,7 @@
                 <h2 class="text-lg font-bold text-amber-400 flex items-center gap-2">
                     <i class="fa-solid fa-flag"></i> Report Marker
                 </h2>
-                <button onclick="closeModal('report-modal')" class="text-gray-400 hover:text-white transition">
+                <button aria-label="Close report" onclick="closeModal('report-modal')" class="text-gray-400 hover:text-white transition">
                     <i class="fa-solid fa-xmark text-xl"></i>
                 </button>
             </div>
@@ -477,7 +477,7 @@
                 <h2 class="text-lg font-bold text-emerald-400 flex items-center gap-2">
                     <i class="fa-regular fa-comment-dots"></i> Send Feedback
                 </h2>
-                <button onclick="closeModal('feedback-modal')" class="text-gray-400 hover:text-white transition">
+                <button aria-label="Close feedback" onclick="closeModal('feedback-modal')" class="text-gray-400 hover:text-white transition">
                     <i class="fa-solid fa-xmark text-xl"></i>
                 </button>
             </div>
@@ -498,7 +498,7 @@
         </div>
     </div>
 
-    <script defer src="./app.js?v=5"
+    <script defer src="./app.js?v=6"
         onerror="document.getElementById('map-load-text').textContent='The main features could not be loaded. Please refresh the page to try again.'"></script>
 </body>
 </html>

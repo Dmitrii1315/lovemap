@@ -252,6 +252,8 @@
                     form.appendChild(clearBtn);
 
                     input.addEventListener('input', () => {
+                        if (!input.value) geocoder._lastGeocode = '';
+
                         clearBtn.style.display = input.value.length
                             ? 'block'
                             : 'none';
@@ -334,6 +336,10 @@
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="adventure" class="filter-atmosphere text-rose-600 rounded"> 🧭 Adventure</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="spontaneous" class="filter-atmosphere text-rose-600 rounded"> ⚡ Spontaneous</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="unusual" class="filter-atmosphere text-rose-600 rounded"> ✨ Unusual</label>
+                                <label hidden class="text-xs cursor-pointer">
+                                    <input type="checkbox" id="all-atmosphere" class="mt-3">
+                                    Match all selected atmosphere tags
+                                </label>
                             </div>
                         </div>
                         <div class="border-t border-gray-700/50 my-3"></div>
@@ -352,6 +358,10 @@
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="face-to-face" class="filter-pose text-rose-600 rounded"> 🫂 Face-to-face</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="experiments" class="filter-pose text-rose-600 rounded"> 🧪 Experiments</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="toys" class="filter-pose text-rose-600 rounded"> 🪄 Toys</label>
+                                <label hidden class="text-xs cursor-pointer">
+                                    <input type="checkbox" id="all-pose" class="mt-3">
+                                    Match all selected poses
+                                </label>
                             </div>
                         </div>
                         <div class="filters-actions mt-4 border-t border-gray-700/50 pt-4">
@@ -1219,6 +1229,12 @@ placeTypeSelect.addEventListener('change', toggleHomeWarning);
 document.getElementById('marker-form').addEventListener('reset', () => {
     setTimeout(toggleHomeWarning, 10);
 });
+        function getTagMode(id, selected) {
+            const box = document.getElementById(id);
+            box.parentElement.hidden = selected.length < 2;
+            if (selected.length < 2) box.checked = false;
+            return box.checked ? 'every' : 'some';
+        }
         function applyFilters() {
             const visibleIds = new Set();
 
@@ -1226,6 +1242,8 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             const selectedWhen = Array.from(document.querySelectorAll('.filter-when:checked')).map(cb => cb.value);
             const selectedAtmosphere = Array.from(document.querySelectorAll('.filter-atmosphere:checked')).map(cb => cb.value);
             const selectedPoses = Array.from(document.querySelectorAll('.filter-pose:checked')).map(cb => cb.value);
+            const atmosphereMode = getTagMode('all-atmosphere', selectedAtmosphere);
+            const poseMode = getTagMode('all-pose', selectedPoses);
 
             allMarkersData.forEach(data => {
                 
@@ -1235,8 +1253,8 @@ document.getElementById('marker-form').addEventListener('reset', () => {
 
                 const matchPlace = selectedPlaces.length === 0 || selectedPlaces.includes(place);
                 const matchWhen = selectedWhen.length === 0 || selectedWhen.includes(when);
-                const matchAtmosphere = selectedAtmosphere.length === 0 || selectedAtmosphere.some(tag => markerTags.includes(tag));
-                const matchPose = selectedPoses.length === 0 || selectedPoses.some(tag => markerTags.includes(tag));
+                const matchAtmosphere = selectedAtmosphere.length === 0 || selectedAtmosphere[atmosphereMode](tag => markerTags.includes(tag));
+                const matchPose = selectedPoses.length === 0 || selectedPoses[poseMode](tag => markerTags.includes(tag));
 
                         if (matchPlace && matchWhen && matchAtmosphere && matchPose) {
             visibleIds.add(String(data.id));
@@ -1528,6 +1546,19 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             if (palette) {
                 const isHidden = palette.style.display === 'none';
                 palette.style.display = isHidden ? 'flex' : 'none';
+
+                if (isHidden) {
+                    const content = palette.closest('.leaflet-popup-scrolled');
+
+                    if (content) {
+                        const top = palette.getBoundingClientRect().top;
+                        const limit = content.getBoundingClientRect().top + 40;
+
+                        if (top < limit) {
+                            content.scrollTop -= limit - top;
+                        }
+                    }
+                }
             }
         }
 
