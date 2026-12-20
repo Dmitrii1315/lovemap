@@ -34,10 +34,35 @@
             });
         }
 
+        function showStartupError(message) {
+            const button = document.getElementById('map-load-more');
+            document.getElementById('map-load-text').textContent = message;
+            button.textContent = 'Reload page';
+            button.onclick = () => window.location.reload();
+            button.hidden = false;
+        }
+
         window.addEventListener('DOMContentLoaded', async () => {
             initCommentCounter();
+
+            if (!window.loveMapBase || typeof window.L?.markerClusterGroup !== 'function') {
+                showStartupError('Map tools failed to load.');
+                return;
+            }
+
             initMap();
+
+            if (typeof window.supabase?.createClient !== 'function') {
+                showStartupError('Marker service failed to load.');
+                return;
+            }
+
             await initSupabase();
+            if (!supabaseClient) {
+                showStartupError('Marker service could not start.');
+                return;
+            }
+
             await loadMarkers();
         });
 
@@ -81,16 +106,12 @@
                     
                 } catch (err) {
                     console.error("Supabase init/auth error:", err);
-                    showToast('Database initialization error', 'error');
+                    showToast('Could not start your session. Please reload the page.', 'error');
                 }
             }
 
         function initMap() {
                 const base = window.loveMapBase;
-                if (!base) {
-                    throw new Error("Could not initialize the map");
-                }
-
                 map = base.map;
                 streetLayer = base.streetLayer;
                 currentTileLayer = streetLayer;
@@ -108,13 +129,14 @@
                 const MapTypeControl = L.Control.extend({
                     options: { position: 'bottomleft' },
                     onAdd: function(map) {
-                        const container = L.DomUtil.create('div', 'map-type-toggle leaflet-bar leaflet-control');
+                        const container = L.DomUtil.create('button', 'map-type-toggle leaflet-bar leaflet-control');
+                        container.type = 'button';
                         
                         container.style.backgroundImage = "url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/4/5/8')"; 
                         container.title = "Switch to Satellite";
                         
-                        const label = L.DomUtil.create('div', 'map-type-label', container);
-                        label.innerHTML = 'Satellite';
+                        const label = L.DomUtil.create('span', 'map-type-label', container);
+                        label.textContent = 'Satellite';
 
                         L.DomEvent.disableClickPropagation(container);
                         L.DomEvent.disableScrollPropagation(container);
@@ -454,32 +476,41 @@
                 onAdd: function (map) {
                     const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control');
                     
-                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    const btn = L.DomUtil.create('button', 'custom-filter-button', container);
+                    btn.type = 'button';
                     btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
                     btn.title = "Find my exact location";
+                    btn.setAttribute('aria-label', btn.title);
 
                     L.DomEvent.disableClickPropagation(container);
 
                     btn.onclick = function (e) {
                         L.DomEvent.stopPropagation(e);
-                        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-lg"></i>';
-                        
-                        if (navigator.geolocation) {
-                            navigator.geolocation.getCurrentPosition(
-                                (position) => {
-                                    map.flyTo([position.coords.latitude, position.coords.longitude], 16, { duration: 1.5 });
-                                    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg text-rose-500"></i>';
-                                    showToast('Location found!', 'success');
-                                },
-                                (error) => {
-                                    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
-                                    showToast('Location access denied.', 'error');
-                                }
-                            );
-                        } else {
-                            btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
+                        if (btn.disabled) return;
+                        if (!navigator.geolocation) {
                             showToast('Geolocation is not supported.', 'error');
+                            return;
                         }
+
+                        btn.disabled = true;
+                        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-lg"></i>';
+                        navigator.geolocation.getCurrentPosition(
+                            (position) => {
+                                btn.disabled = false;
+                                btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg text-rose-500"></i>';
+                                map.flyTo([position.coords.latitude, position.coords.longitude], 16, { duration: 1.5 });
+                                showToast('Location found!', 'success');
+                            },
+                            (error) => {
+                                btn.disabled = false;
+                                btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
+                                const message = error.code === 1 ? 'Location access denied.'
+                                    : error.code === 3 ? 'Location request timed out.'
+                                    : 'Location is unavailable.';
+                                showToast(message, 'error');
+                            },
+                            { timeout: 12000 }
+                        );
                     };
 
                     return container;
@@ -596,9 +627,12 @@
                 onAdd: function (map) {
                     const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control mt-2');
                     
-                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    const btn = L.DomUtil.create('button', 'custom-filter-button', container);
+                    btn.type = 'button';
                     btn.innerHTML = '<i class="fa-solid fa-fire text-lg"></i>';
                     btn.title = "Toggle Heatmap (Hot Spots)";
+                    btn.setAttribute('aria-label', 'Heatmap');
+                    btn.setAttribute('aria-pressed', 'false');
 
                     L.DomEvent.disableClickPropagation(container);
 
@@ -1379,7 +1413,13 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             };
         }
         function toggleHeatmap(btn) {
+            if (!isHeatmapActive && typeof L.heatLayer !== 'function') {
+                showToast('Heatmap is unavailable. Please reload the page.', 'error');
+                return;
+            }
+
             isHeatmapActive = !isHeatmapActive;
+            btn.setAttribute('aria-pressed', String(isHeatmapActive));
 
             if (isHeatmapActive) {
                 btn.classList.add('active');
@@ -1695,7 +1735,10 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                 event.stopPropagation();
             }
             if (isReacting) return;
-            if (!supabaseClient) return;
+            if (!supabaseClient || !myUserId) {
+                showToast('No active session. Reload the page to react.', 'error');
+                return;
+            }
 
             isReacting = true;
             
