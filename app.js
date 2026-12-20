@@ -15,7 +15,7 @@
         let isDarkTheme = true;
         let allMarkersData = []; 
         let lastSubmitTime = 0;   
-        let markerInstances = {};  
+        const markerInstances = Object.create(null); 
 
         let heatLayer = null;
         let isHeatmapActive = false;
@@ -34,11 +34,57 @@
             });
         }
 
+        function showStartupError(message) {
+            const button = document.getElementById('map-load-more');
+            document.getElementById('map-load-text').textContent = message;
+            button.textContent = 'Reload page';
+            button.onclick = () => window.location.reload();
+            button.hidden = false;
+        }
+
         window.addEventListener('DOMContentLoaded', async () => {
+            initCommentCounter();
+
+            if (!window.loveMapBase || typeof window.L?.markerClusterGroup !== 'function') {
+                showStartupError('Map tools failed to load.');
+                return;
+            }
+
             initMap();
+
+            if (typeof window.supabase?.createClient !== 'function') {
+                showStartupError('Marker service failed to load.');
+                return;
+            }
+
             await initSupabase();
+            if (!supabaseClient) {
+                showStartupError('Marker service could not start.');
+                return;
+            }
+
             await loadMarkers();
         });
+
+        function initCommentCounter() {
+            const commentField = document.getElementById('form-comment');
+            const counter = document.getElementById('comment-counter');
+
+            function updateCommentCounter() {
+                const limit = commentField.maxLength;
+                const remaining = limit - commentField.value.length;
+
+                counter.textContent = `${remaining}/${limit}`;
+            }
+
+            commentField.addEventListener('input', updateCommentCounter);
+
+            commentField.form.addEventListener('reset', () => {
+                queueMicrotask(updateCommentCounter);
+            });
+
+            updateCommentCounter();
+        }
 
             async function initSupabase() {
                 if (SUPABASE_ANON_KEY === 'INSERT_YOUR_PUBLISHABLE_KEY_HERE' || !SUPABASE_ANON_KEY) {
@@ -60,16 +106,12 @@
                     
                 } catch (err) {
                     console.error("Supabase init/auth error:", err);
-                    showToast('Database initialization error', 'error');
+                    showToast('Could not start your session. Please reload the page.', 'error');
                 }
             }
 
         function initMap() {
                 const base = window.loveMapBase;
-                if (!base) {
-                    throw new Error("Could not initialize the map");
-                }
-
                 map = base.map;
                 streetLayer = base.streetLayer;
                 currentTileLayer = streetLayer;
@@ -87,13 +129,14 @@
                 const MapTypeControl = L.Control.extend({
                     options: { position: 'bottomleft' },
                     onAdd: function(map) {
-                        const container = L.DomUtil.create('div', 'map-type-toggle leaflet-bar leaflet-control');
+                        const container = L.DomUtil.create('button', 'map-type-toggle leaflet-bar leaflet-control');
+                        container.type = 'button';
                         
                         container.style.backgroundImage = "url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/4/5/8')"; 
                         container.title = "Switch to Satellite";
                         
-                        const label = L.DomUtil.create('div', 'map-type-label', container);
-                        label.innerHTML = 'Satellite';
+                        const label = L.DomUtil.create('span', 'map-type-label', container);
+                        label.textContent = 'Satellite';
 
                         L.DomEvent.disableClickPropagation(container);
                         L.DomEvent.disableScrollPropagation(container);
@@ -120,6 +163,8 @@
             (async function locateUserSilently() {
                 const urlParams = new URLSearchParams(window.location.search);
                 if (urlParams.get('marker')) return; 
+                let userMoved = false;
+                map.once('movestart click popupopen', () => { userMoved = true; });
 
                 const providers = [
                     async () => {
@@ -156,6 +201,7 @@
                     try {
                         const coords = await getCoords();
                         if (coords) {
+                            if (userMoved) return;
                             map.setView(coords, 12, { animate: false });
                             return;
                         }
@@ -166,68 +212,172 @@
             })();
 
             if (L.Control && L.Control.geocoder) {
+                const photon = L.Control.Geocoder.photon();
+                let searchTarget = null;
+
+                function clearSearchTarget() {
+                    searchTarget?.remove();
+                    searchTarget = null;
+                }
+
+                map.on('click popupopen', clearSearchTarget);
+
+                const searchPlaces = async (query, { signal } = {}) => {
+                    const results = await photon.geocode(query, { signal });
+                    const text = query.trim().toLowerCase();
+                    const priority = result => {
+                        const p = result.properties || {};
+                        return p.type === 'city' && p.name?.toLowerCase() === text ? 1 : 0;
+                    };
+
+                    const seen = new Set();
+                    const places = [];
+
+                    for (const result of results.sort((a, b) => priority(b) - priority(a))) {
+                        const p = result.properties || {};
+                        const address = [p.street, p.housenumber].filter(Boolean).join(' ');
+                        const parts = [p.name, address, p.city, p.state, p.country];
+                        const name = [...new Set(parts.filter(Boolean))].join(', ') || result.name;
+                        if (!name) continue;
+
+                        const area = ['city', 'district', 'county', 'state'].includes(p.type);
+                        const key = area ? name.toLowerCase() : name + '|' + result.center.toString();
+                        if (seen.has(key)) continue;
+                        seen.add(key);
+                        places.push({ ...result, name });
+                        if (places.length === 5) break;
+                    }
+                    return places;
+                };
+
                 const geocoder = L.Control.geocoder({
-                    geocoder: L.Control.Geocoder.photon(),
+                    geocoder: {
+                        geocode: searchPlaces,
+                        suggest: searchPlaces
+                    },
                     position: 'topleft',
                     defaultMarkGeocode: false,
-                    placeholder: "Enter address or place...",
-                    errorMessage: "Nothing found",
-                    suggestMinLength: 2, 
-                    suggestTimeout: 300,
+                    placeholder: 'Enter address or place...',
+                    errorMessage: 'Nothing found',
+                    suggestMinLength: 2,
+                    suggestTimeout: 400,
                     collapsed: false
                 })
                 .on('markgeocode', function(e) {
-                    const bbox = e.geocode.bbox;
-                    map.flyToBounds(bbox, { duration: 1.5, easeLinearity: 0.25 });
-                    showToast(`Found: ${e.geocode.name.split(',')[0]}`, 'success');
+                    const result = e.geocode;
+
+                    if (!result || !result.center) return;
+
+                    clearSearchTarget();
+                    map.closePopup();
+                    const p = result.properties || {};
+                    const point = p.type === 'house' || p.housenumber ||
+                        ['building', 'amenity', 'shop', 'tourism', 'office'].includes(p.osm_key);
+                    const bounds = result.bbox;
+
+                    if (point) {
+                        map.flyTo(result.center, 18, { duration: 1.2 });
+                        searchTarget = L.circleMarker(result.center, {
+                            radius: 11,
+                            color: '#0284c7',
+                            weight: 4,
+                            fillColor: '#7dd3fc',
+                            fillOpacity: 0.45,
+                            interactive: false
+                        }).addTo(map);
+                    } else if (bounds?.isValid() && !bounds.getNorthEast().equals(bounds.getSouthWest())) {
+                        map.flyToBounds(bounds, { duration: 1.2, padding: [24, 24], maxZoom: 15 });
+                    } else {
+                        map.flyTo(result.center, p.type === 'city' ? 12 : 15, { duration: 1.2 });
+                    }
+
+                    const name = String(result.name || 'Location')
+                        .split(',')[0];
+
+                    showToast(`Found: ${name}`, 'success');
+                })
+                .on('errorsuggest errorgeocode', function(e) {
+                    console.warn('Search request failed:', e.error);
+                    showToast('Search is temporarily unavailable.', 'error');
                 })
                 .addTo(map);
 
                 const geocoderContainer = geocoder.getContainer();
+                L.DomEvent.disableScrollPropagation(geocoderContainer);
                 const input = geocoderContainer.querySelector('input');
-                const form = geocoderContainer.querySelector('.leaflet-control-geocoder-form') || geocoderContainer.querySelector('form');
+
+                const form = geocoderContainer.querySelector(
+                    '.leaflet-control-geocoder-form'
+                );
 
                 if (input && form) {
-                    const clearBtn = document.createElement('span');
+                    const clearBtn = document.createElement('button');
+
+                    clearBtn.type = 'button';
                     clearBtn.className = 'geocoder-clear-btn';
-                    clearBtn.innerHTML = '&times;';
+                    clearBtn.textContent = '×';
+                    clearBtn.setAttribute('aria-label', 'Clear search');
+
                     form.appendChild(clearBtn);
 
                     input.addEventListener('input', () => {
-                        clearBtn.style.display = input.value.length > 0 ? 'block' : 'none';
+                        if (!input.value) {
+                            geocoder._lastGeocode = '';
+                            clearSearchTarget();
+                        }
+
+                        clearBtn.style.display = input.value.length
+                            ? 'block'
+                            : 'none';
                     });
 
                     clearBtn.addEventListener('click', () => {
                         input.value = '';
-                        clearBtn.style.display = 'none';
-                        
-                        const alts = geocoderContainer.querySelector('.leaflet-control-geocoder-alternatives');
-                        if (alts) {
-                            alts.innerHTML = '';
-                        }
-                        
+
+                        input.dispatchEvent(
+                            new Event('input', { bubbles: true })
+                        );
+
+                        input.dispatchEvent(
+                            new KeyboardEvent('keydown', {
+                                key: 'Escape',
+                                bubbles: true
+                            })
+                        );
+
                         input.focus();
                     });
                 }
-
-                L.control.zoom({ position: 'bottomright' }).addTo(map);
             }
+
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
 
             const FilterControl = L.Control.extend({
                 options: { position: 'topleft' },
                 onAdd: function (map) {
                     const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control relative');
                     
-                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    const btn = L.DomUtil.create('button', 'custom-filter-button', container);
+                    btn.type = 'button';
                     btn.innerHTML = '<i class="fa-solid fa-filter text-lg"></i>';
-                    btn.title = "Filter Markers";
+                    btn.title = 'Filter Markers';
+                    btn.setAttribute('aria-label', 'Filter markers');
 
                     const panel = L.DomUtil.create('div', 'filter-panel hidden custom-scrollbar text-sm', container);
+                    panel.id = 'map-filters';
+                    btn.setAttribute('aria-controls', panel.id);
+                    btn.setAttribute('aria-expanded', 'false');
                     
                     L.DomEvent.disableClickPropagation(container);
                     L.DomEvent.disableScrollPropagation(container);
 
                     panel.innerHTML = `
+                        <div class="flex items-center justify-between mb-3">
+                            <strong>Filters</strong>
+                            <button type="button" class="filter-close text-gray-400" aria-label="Close filters">
+                                <i class="fa-solid fa-xmark text-lg"></i>
+                            </button>
+                        </div>
                         <div class="mb-4">
                             <div class="flex justify-between items-center mb-2">
                                 <h4 class="font-bold text-rose-500"><i class="fa-solid fa-location-dot"></i> Places</h4>
@@ -269,6 +419,10 @@
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="adventure" class="filter-atmosphere text-rose-600 rounded"> 🧭 Adventure</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="spontaneous" class="filter-atmosphere text-rose-600 rounded"> ⚡ Spontaneous</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="unusual" class="filter-atmosphere text-rose-600 rounded"> ✨ Unusual</label>
+                                <label hidden class="filter-mode">
+                                    <input id="all-atmosphere" type="checkbox" role="switch" aria-label="Match all selected atmosphere tags">
+                                    Match all selected
+                                </label>
                             </div>
                         </div>
                         <div class="border-t border-gray-700/50 my-3"></div>
@@ -287,18 +441,28 @@
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="face-to-face" class="filter-pose text-rose-600 rounded"> 🫂 Face-to-face</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="experiments" class="filter-pose text-rose-600 rounded"> 🧪 Experiments</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="toys" class="filter-pose text-rose-600 rounded"> 🪄 Toys</label>
+                                <label hidden class="filter-mode">
+                                    <input id="all-pose" type="checkbox" role="switch" aria-label="Match all selected poses">
+                                    Match all selected
+                                </label>
                             </div>
                         </div>
                         <div class="filters-actions mt-4 border-t border-gray-700/50 pt-4">
-                            <button type="button" onclick="clearAllFilters()" class="w-full bg-gray-800 hover:bg-rose-600 border border-gray-600 hover:border-rose-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md text-sm">
+                            <button type="button" onclick="clearFilters()" class="w-full bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-rose-950/50 transition duration-150 active:scale-95">
                                 Clear filters
                             </button>
                         </div>
                     `;
 
-                    btn.onclick = function () {
-                        panel.classList.toggle('hidden');
-                        btn.classList.toggle('active');
+                    btn.onclick = () => {
+                        const open = !panel.classList.toggle('hidden');
+                        btn.classList.toggle('active', open);
+                        btn.setAttribute('aria-expanded', String(open));
+                    };
+
+                    panel.querySelector('.filter-close').onclick = () => {
+                        closeFilters();
+                        btn.focus({ preventScroll: true });
                     };
 
                     panel.addEventListener('change', applyFilters);
@@ -312,32 +476,41 @@
                 onAdd: function (map) {
                     const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control');
                     
-                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    const btn = L.DomUtil.create('button', 'custom-filter-button', container);
+                    btn.type = 'button';
                     btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
                     btn.title = "Find my exact location";
+                    btn.setAttribute('aria-label', btn.title);
 
                     L.DomEvent.disableClickPropagation(container);
 
                     btn.onclick = function (e) {
                         L.DomEvent.stopPropagation(e);
-                        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-lg"></i>';
-                        
-                        if (navigator.geolocation) {
-                            navigator.geolocation.getCurrentPosition(
-                                (position) => {
-                                    map.flyTo([position.coords.latitude, position.coords.longitude], 16, { duration: 1.5 });
-                                    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg text-rose-500"></i>';
-                                    showToast('Location found!', 'success');
-                                },
-                                (error) => {
-                                    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
-                                    showToast('Location access denied.', 'error');
-                                }
-                            );
-                        } else {
-                            btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
+                        if (btn.disabled) return;
+                        if (!navigator.geolocation) {
                             showToast('Geolocation is not supported.', 'error');
+                            return;
                         }
+
+                        btn.disabled = true;
+                        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-lg"></i>';
+                        navigator.geolocation.getCurrentPosition(
+                            (position) => {
+                                btn.disabled = false;
+                                btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg text-rose-500"></i>';
+                                map.flyTo([position.coords.latitude, position.coords.longitude], 16, { duration: 1.5 });
+                                showToast('Location found!', 'success');
+                            },
+                            (error) => {
+                                btn.disabled = false;
+                                btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-lg"></i>';
+                                const message = error.code === 1 ? 'Location access denied.'
+                                    : error.code === 3 ? 'Location request timed out.'
+                                    : 'Location is unavailable.';
+                                showToast(message, 'error');
+                            },
+                            { timeout: 12000 }
+                        );
                     };
 
                     return container;
@@ -349,6 +522,7 @@
             const pendingMarkerViews = new Set();
 
             map.on('popupopen', async function(e) {
+                closeFilters();
                 const marker = e.popup._source;
                 const data = marker && marker.options.markerData;
                 if (!data || data.id == null || !supabaseClient) return;
@@ -453,9 +627,12 @@
                 onAdd: function (map) {
                     const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control mt-2');
                     
-                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    const btn = L.DomUtil.create('button', 'custom-filter-button', container);
+                    btn.type = 'button';
                     btn.innerHTML = '<i class="fa-solid fa-fire text-lg"></i>';
                     btn.title = "Toggle Heatmap (Hot Spots)";
+                    btn.setAttribute('aria-label', 'Heatmap');
+                    btn.setAttribute('aria-pressed', 'false');
 
                     L.DomEvent.disableClickPropagation(container);
 
@@ -469,6 +646,14 @@
             });
             map.addControl(new HeatmapControl());
             map.addControl(new FilterControl());
+                map.on('resize', () => {
+                map.eachLayer(layer => {
+                    if (layer instanceof L.Popup && layer.options.className === 'custom-popup') {
+                        map.panInside(layer.getLatLng(), { padding: [12, 12], animate: false });
+                        layer.update();
+                    }
+                });
+            });
 
             map.on('zoomend', () => {
                 if (heatLayer && isHeatmapActive) {
@@ -509,23 +694,13 @@
                 text.textContent = "Dark Theme";
             }
 
-            streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-                maxZoom: 19,
-                className: 'osm-dark-tiles'
-            });
-
-            if (!isSatellite) {
-                map.removeLayer(currentTileLayer);
-                currentTileLayer = streetLayer;
-                map.addLayer(currentTileLayer);
-            } else {
+            if (isSatellite) {
                 const mapToggleBtn = document.querySelector('.map-type-toggle');
+
                 if (mapToggleBtn) {
-                    const themeTile = isDarkTheme 
-                        ? "url('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/4/5/8')" 
+                    mapToggleBtn.style.backgroundImage = isDarkTheme
+                        ? "url('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/4/5/8')"
                         : "url('https://tile.openstreetmap.org/4/8/5.png')";
-                    mapToggleBtn.style.backgroundImage = themeTile;
                 }
             }
         }
@@ -552,20 +727,37 @@
             map.addLayer(currentTileLayer);
             
             if (isHeatmapActive && heatLayer) {
-                heatLayer.bringToFront();
+                heatLayer.bringToFront?.();
             }
         }
 
+        function closeFilters() {
+            const panel = document.getElementById('map-filters');
+            if (!panel || panel.classList.contains('hidden')) return false;
+            panel.classList.add('hidden');
+            const button = panel.parentElement.querySelector('.custom-filter-button');
+            button.classList.remove('active');
+            button.setAttribute('aria-expanded', 'false');
+            return true;
+        }
+
         function onMapClick(e) {
-            const alts = document.querySelector('.leaflet-control-geocoder-alternatives');
-            if (alts && alts.innerHTML.trim() !== '') {
-                alts.innerHTML = '';
-                const input = document.querySelector('.leaflet-control-geocoder-form input');
-                if (input) {
-                    input.blur();
-                }
-                return; 
-            }
+            if (closeFilters()) return;
+                    const searchInput = document.querySelector(
+            '.leaflet-control-geocoder-form input'
+        );
+
+        if (searchInput?.getAttribute('aria-expanded') === 'true') {
+            searchInput.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'Escape',
+                    bubbles: true
+                })
+            );
+
+            searchInput.blur();
+            return;
+        }
 
             const openPalettes = Array.from(document.querySelectorAll('[id^="palette-"]')).filter(p => p.style.display !== 'none');
             if (openPalettes.length > 0) {
@@ -578,6 +770,8 @@
                 map.closePopup();
                 return;
             }
+
+            if (isSavingMarker) return;
 
             const { lat, lng } = e.latlng;
 
@@ -596,23 +790,29 @@
 
             document.getElementById('form-lat').value = lat;
             document.getElementById('form-lon').value = map.wrapLatLng(e.latlng).lng;
-            document.getElementById('marker-form').reset();
 
             openAddPanel();
         }
 
         function openAddPanel() {
             const panel = document.getElementById('add-marker-panel');
+            panel.inert = false;
             panel.classList.remove('translate-x-[120%]');
         }
 
         function closeAddPanel() {
             const panel = document.getElementById('add-marker-panel');
+            const form = document.getElementById('marker-form');
+
+            panel.inert = true;
             panel.classList.add('translate-x-[120%]');
+
             if (tempMarker) {
                 map.removeLayer(tempMarker);
                 tempMarker = null;
             }
+
+            form.reset();
         }
 
         let lastLoadedId = null;
@@ -715,6 +915,10 @@ async function loadMarkers() {
                 box.hidden = true;
                 break;
             }
+
+            if (pageSize < 100) {
+                pageSize = Math.min(pageSize * 2, 100);
+            }
         }
     } catch (error) {
         console.warn("Marker loading paused", error);
@@ -791,8 +995,10 @@ async function loadMarkers() {
     let iconColor = 'text-rose-500';
     let iconHTML = '<i class="fa-solid fa-heart"></i>';
 
-    const safePlaceType = data.place_type ? data.place_type.toLowerCase() : 'secret';
-    const safeWhenType = data.when_type ? data.when_type.toLowerCase() : 'night';
+    const safePlaceType = data.place_type?.toLowerCase() || 'other';
+    const safeWhenType = typeof data.when_type === 'string'
+    ? data.when_type.toLowerCase()
+    : '';
 
    switch (safePlaceType) {
     case 'home':     iconColor = 'text-amber-500'; iconHTML = '<i class="fa-solid fa-house"></i>'; break;
@@ -816,8 +1022,8 @@ async function loadMarkers() {
         markerData: data 
     });
     
-    let atmosphereBadges = [];
-    let posesBadges = [];
+    const atmosphereBadges = [];
+    const posesBadges = [];
     
     if (data.poses && Array.isArray(data.poses)) {
         data.poses.forEach(rawTag => {
@@ -836,8 +1042,13 @@ async function loadMarkers() {
         });
     }
 
-    const placeObj = labelsPlaces[safePlaceType] || { icon: "📍", text: safePlaceType };
-    const whenObj = labelsWhen[safeWhenType] || { icon: "🕒", text: safeWhenType };
+    const placeObj = Object.hasOwn(labelsPlaces, safePlaceType)
+    ? labelsPlaces[safePlaceType]
+    : { icon: "📍", text: "Other" };
+
+    const whenObj = Object.hasOwn(labelsWhen, safeWhenType)
+    ? labelsWhen[safeWhenType]
+    : null;
 
     let tagsHTML = '';
     
@@ -858,6 +1069,15 @@ async function loadMarkers() {
     }
 
     function renderPopup() {
+        const size = map.getSize();
+        const top = size.x <= 380 ? 72 : 12;
+        const preferred = size.x <= 640
+            ? Math.min(420, Math.floor(window.innerHeight * 0.55))
+            : window.innerHeight - 180;
+
+        const options = marker.getPopup().options;
+        options.maxHeight = Math.max(80, Math.min(preferred, size.y - top - 68));
+        options.autoPanPaddingTopLeft = [12, top];
     if (!Array.isArray(data.reactions)) {
         return marker.options.detailsFailed
             ? 'Could not load this memory. Close it and open it again to retry.'
@@ -875,7 +1095,7 @@ async function loadMarkers() {
         : '';
 
     const popupContent = `
-        <div class="p-3 custom-popup w-[260px] max-w-[280px]">
+        <div class="p-2 sm:p-3 custom-popup memory-popup-content">
             <div class="flex items-center justify-between gap-2 border-b border-gray-700 pb-2 mb-3 pr-2">
                 <span title="${placeObj.text}" class="cursor-help font-bold text-rose-400 text-base flex items-center gap-1.5 truncate">
                     ${placeObj.icon} <span class="text-sm font-medium text-gray-200 truncate">${placeObj.text}</span>
@@ -887,8 +1107,9 @@ async function loadMarkers() {
                 </div>
             </div>
         
+            ${whenObj ? `
             <div class="mb-2">
-                <span class="text-[8px] text-gray-400 uppercase tracking-wider block mb-1.5">Time of Day:</span>
+                <span class="text-[10px] text-gray-400 uppercase tracking-wider block mb-1.5">Time of Day:</span>
                 <div class="flex flex-wrap gap-1.5">
                     <span class="inline-flex items-center gap-1.5 bg-gray-800/80 px-2 py-1 rounded-md border border-gray-600/50">
                         <span class="text-base leading-none">${whenObj.icon}</span>
@@ -896,34 +1117,71 @@ async function loadMarkers() {
                     </span>
                 </div>
             </div>
+        ` : ''}
 
             ${tagsHTML}
             
             ${data.comment ? `<div class="mt-3 text-sm text-gray-300 italic border-t border-gray-700/50 pt-2 break-words">"${escapeHTML(data.comment)}"</div>` : ''}
     
         <div class="mt-2 pt-2 border-t border-gray-700/50">
-            <div id="reactions-container-${data.id}" class="flex flex-wrap items-center gap-1.5 justify-start">
+            <div id="reactions-container-${data.id}" class="relative flex flex-wrap items-center gap-1.5 justify-start">
                 ${generateReactionsHTML(data.id, data.reactions || [])}
             </div>
             
             <div class="flex justify-end items-center gap-1.5 mt-2 text-[11px] text-gray-500">
                 <span id="views-count-${data.id}">${data.views || 0}</span>
-                <i class="fa-regular fa-eye"></i> 
+                <i class="fa-regular fa-eye"></i>
             </div>
 
         </div>
+    </div>
     `;
 
-        return popupContent;
+    return popupContent;
 }
 
-marker.bindPopup(renderPopup, { className: 'custom-popup' });
+marker.bindPopup(renderPopup, {
+    className: 'custom-popup',
+    minWidth: 180,
+    maxWidth: 380,
+    autoPan: true,
+    autoPanPadding: [12, 12]
+});
 
     return marker;
 }
 
+        let isSavingMarker = false;
+
         async function saveMarker(e) {
             e.preventDefault();
+
+            if (isSavingMarker) return;
+
+            const button = document.querySelector(
+                '#marker-form button[type="submit"]'
+            );
+
+            isSavingMarker = true;
+
+            if (button) {
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+            }
+
+            try {
+                await saveMarkerData();
+            } finally {
+                isSavingMarker = false;
+
+                if (button) {
+                    button.disabled = false;
+                    button.removeAttribute('aria-busy');
+                }
+            }
+        }
+
+        async function saveMarkerData() {
 
             const honeypot = document.getElementById('website_url').value;
             if (honeypot) {
@@ -1014,8 +1272,20 @@ marker.bindPopup(renderPopup, { className: 'custom-popup' });
 
                 closeAddPanel();
             } catch (err) {
-                console.error("Supabase send error:", err);
-                showToast('Failed to save the memory. Please try again.', 'error');
+                if (err?.code === 'LM015') {
+                    showToast(
+                        'Please wait 15 seconds before adding a new marker.',
+                        'error'
+                    );
+                    return;
+                }
+
+                console.error('Supabase send error:', err);
+
+                showToast(
+                    'Failed to save the memory. Please try again.',
+                    'error'
+                );
             }
         }
                        
@@ -1026,7 +1296,7 @@ marker.bindPopup(renderPopup, { className: 'custom-popup' });
             const bgColor = type === 'success' ? 'bg-emerald-900/90 border-emerald-500' : 'bg-rose-900/90 border-rose-500';
             const icon = type === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-circle-exclamation text-rose-400';
 
-            toast.className = `flex items-center gap-3 px-4 py-3 rounded-xl border ${bgColor} text-white text-sm shadow-xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto`;
+            toast.className = `flex items-center gap-3 px-4 py-3 rounded-xl border ${bgColor} text-white text-sm shadow-xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-none`;
             const iconElement = document.createElement('i');
             iconElement.className = `fa-solid ${icon} text-lg`;
 
@@ -1066,6 +1336,12 @@ placeTypeSelect.addEventListener('change', toggleHomeWarning);
 document.getElementById('marker-form').addEventListener('reset', () => {
     setTimeout(toggleHomeWarning, 10);
 });
+        function getTagMode(id, selected) {
+            const box = document.getElementById(id);
+            box.parentElement.hidden = selected.length < 2;
+            if (selected.length < 2) box.checked = false;
+            return box.checked ? 'every' : 'some';
+        }
         function applyFilters() {
             const visibleIds = new Set();
 
@@ -1073,17 +1349,19 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             const selectedWhen = Array.from(document.querySelectorAll('.filter-when:checked')).map(cb => cb.value);
             const selectedAtmosphere = Array.from(document.querySelectorAll('.filter-atmosphere:checked')).map(cb => cb.value);
             const selectedPoses = Array.from(document.querySelectorAll('.filter-pose:checked')).map(cb => cb.value);
+            const atmosphereMode = getTagMode('all-atmosphere', selectedAtmosphere);
+            const poseMode = getTagMode('all-pose', selectedPoses);
 
             allMarkersData.forEach(data => {
                 
-                const place = data.place_type ? data.place_type.toLowerCase() : 'secret';
+                const place = data.place_type?.toLowerCase() || 'other';
                 const when = data.when_type ? data.when_type.toLowerCase() : '';
                 const markerTags = (data.poses || []).map(p => p.toLowerCase());
 
                 const matchPlace = selectedPlaces.length === 0 || selectedPlaces.includes(place);
                 const matchWhen = selectedWhen.length === 0 || selectedWhen.includes(when);
-                const matchAtmosphere = selectedAtmosphere.length === 0 || selectedAtmosphere.some(tag => markerTags.includes(tag));
-                const matchPose = selectedPoses.length === 0 || selectedPoses.some(tag => markerTags.includes(tag));
+                const matchAtmosphere = selectedAtmosphere.length === 0 || selectedAtmosphere[atmosphereMode](tag => markerTags.includes(tag));
+                const matchPose = selectedPoses.length === 0 || selectedPoses[poseMode](tag => markerTags.includes(tag));
 
                         if (matchPlace && matchWhen && matchAtmosphere && matchPose) {
             visibleIds.add(String(data.id));
@@ -1095,29 +1373,54 @@ document.getElementById('marker-form').addEventListener('reset', () => {
     });
 
     for (const [id, marker] of Object.entries(markerInstances)) {
-        if (!visibleIds.has(id)) {
-            markersGroup.removeLayers([marker, ...marker.worldCopies]);
-            delete markerInstances[id];
+            if (!visibleIds.has(id)) {
+                markersGroup.removeLayers([marker, ...marker.worldCopies]);
+                delete markerInstances[id];
+            }
+        }
+
+        if (isHeatmapActive && heatLayer) {
+            const { points, max } = getHeatData();
+
+            heatLayer.setOptions({ max });
+            heatLayer.setLatLngs(points);
         }
     }
-}
 
-        window.clearAllFilters = function() {
-            const filterCheckboxes = document.querySelectorAll('.filter-place, .filter-when, .filter-atmosphere, .filter-pose');
-            
-            filterCheckboxes.forEach(checkbox => {
-                checkbox.checked = false;
+        function clearFilters(className) {
+            const selector = className
+                ? '.' + className
+                : '.filter-place, .filter-when, .filter-atmosphere, .filter-pose';
+
+            document.querySelectorAll(selector).forEach(cb => cb.checked = false);
+            applyFilters();
+        }
+        function getHeatData() {
+            const markers = Object.values(markerInstances);
+
+            const points = markers.flatMap(marker => {
+                const { lat, lng } = marker.getLatLng();
+
+                return [
+                    [lat, lng - 360, 1],
+                    [lat, lng, 1],
+                    [lat, lng + 360, 1]
+                ];
             });
-            applyFilters();
-        };
 
-        window.clearFilters = function(className) {
-            document.querySelectorAll('.' + className).forEach(cb => cb.checked = false);
-            applyFilters();
-        };
-
+            return {
+                points,
+                max: Math.max(3, Math.floor(markers.length / 15))
+            };
+        }
         function toggleHeatmap(btn) {
+            if (!isHeatmapActive && typeof L.heatLayer !== 'function') {
+                showToast('Heatmap is unavailable. Please reload the page.', 'error');
+                return;
+            }
+
             isHeatmapActive = !isHeatmapActive;
+            btn.setAttribute('aria-pressed', String(isHeatmapActive));
 
             if (isHeatmapActive) {
                 btn.classList.add('active');
@@ -1127,17 +1430,10 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                     map.removeLayer(markersGroup);
                 }
 
-                const heatPoints = allMarkersData.flatMap(m => {
-                    const lat = Number(m.lat);
-                    const lon = map.wrapLatLng([lat, Number(m.lon)]).lng;
-                
-                    return [
-                        [lat, lon - 360, 1],
-                        [lat, lon, 1],
-                        [lat, lon + 360, 1]
-                    ];
-                });
-                const dynamicMax = Math.max(3, Math.floor(allMarkersData.length / 15));
+                const {
+                    points: heatPoints,
+                    max: dynamicMax
+                } = getHeatData();
 
                 const isMobile = window.innerWidth <= 768;
 
@@ -1164,6 +1460,11 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                 btn.innerHTML = '<i class="fa-solid fa-fire text-lg"></i>';
                 
                 if (heatLayer) {
+                    if (heatLayer._frame != null) {
+                        L.Util.cancelAnimFrame(heatLayer._frame);
+                        heatLayer._frame = null;
+                    }
+
                     map.removeLayer(heatLayer);
                     heatLayer = null;
                 }
@@ -1177,11 +1478,14 @@ document.getElementById('marker-form').addEventListener('reset', () => {
         
         function openModal(modalId) {
             const modal = document.getElementById(modalId);
-            const content = modal.querySelector('.modal-content') || modal.children[0];
+            const content = modal.querySelector('.modal-content');
+
+            clearTimeout(modal.transitionTimer);
+
             modal.classList.remove('hidden');
             modal.classList.add('flex');
-            
-            setTimeout(() => {
+
+            modal.transitionTimer = setTimeout(() => {
                 modal.classList.remove('opacity-0');
                 content.classList.remove('scale-95');
                 content.classList.add('scale-100');
@@ -1190,102 +1494,117 @@ document.getElementById('marker-form').addEventListener('reset', () => {
 
         function closeModal(modalId) {
             const modal = document.getElementById(modalId);
-            const content = modal.querySelector('.modal-content') || modal.children[0];
-            
+            const content = modal.querySelector('.modal-content');
+
+            clearTimeout(modal.transitionTimer);
+
             modal.classList.add('opacity-0');
             content.classList.remove('scale-100');
             content.classList.add('scale-95');
-            
-            setTimeout(() => {
+
+            modal.transitionTimer = setTimeout(() => {
                 modal.classList.remove('flex');
                 modal.classList.add('hidden');
             }, 300);
         }
+        
+                const modalIds = ['about-modal', 'feedback-modal', 'privacy-modal', 'report-modal'];
+
+                for (const id of modalIds) {
+                    const modal = document.getElementById(id);
+                    let startedOnBackdrop = false;
+
+                    modal.addEventListener('pointerdown', event => {
+                        startedOnBackdrop = event.target === modal;
+                    });
+
+                    modal.addEventListener('click', event => {
+                        if (startedOnBackdrop && event.target === modal) {
+                            closeModal(id);
+                        }
+                        startedOnBackdrop = false;
+                    });
+                }
 
         function openPrivacyModal() { openModal('privacy-modal'); }
         function closePrivacyModal() { closeModal('privacy-modal'); }
 
-        async function submitFeedback(e) {
-            e.preventDefault();
-            
-            const botField = document.getElementById('bot-field').value;
-            if (botField) {
-                showToast('Thank you! Your feedback has been sent.', 'success');
-                document.getElementById('feedback-text').value = '';
-                document.getElementById('bot-field').value = '';
-                closeModal('feedback-modal');
-                return;
-            }
-
-            const btn = document.getElementById('feedback-submit-btn');
-            const textarea = document.getElementById('feedback-text');
-            const message = textarea.value.trim();
-
-            if (!message) return;
-
-            const originalBtnHTML = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
-            btn.disabled = true;
-
-            try {
-                const { error } = await supabaseClient
-                    .from('feedback')
-                    .insert([{ message: message }]);
-
-                if (error) throw error;
-
-                showToast('Thank you! Your feedback has been sent.', 'success');
-                textarea.value = '';
-                closeModal('feedback-modal');
-            } catch (err) {
-                console.error("Feedback error:", err);
-                showToast('Failed to send feedback. Please try again.', 'error');
-            } finally {
-                btn.innerHTML = originalBtnHTML;
-                btn.disabled = false;
-            }
-        }
-         
         function reportMarker(markerId) {
-            document.getElementById('report-marker-id').value = markerId;
-            document.getElementById('report-text').value = '';
+            const field = document.getElementById('report-marker-id');
+            const id = String(markerId);
+
+            if (field.value !== id) {
+                document.getElementById('report-text').value = '';
+                field.value = id;
+            }
+
             openModal('report-modal');
         }
 
-        async function submitReport(e) {
-            e.preventDefault();
-            
-            const markerId = document.getElementById('report-marker-id').value;
-            const textarea = document.getElementById('report-text');
-            const reason = textarea.value.trim();
-            const btn = document.getElementById('report-submit-btn');
+        async function submitMessage(event, type) {
+            event.preventDefault();
 
-            if (!reason || !markerId) return;
+            const btn = document.getElementById(type + '-submit-btn');
+            if (btn.disabled) return;
 
-            const originalBtnHTML = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+            const textarea = document.getElementById(type + '-text');
+            const original = textarea.value;
+            const text = original.trim();
+            const isReport = type === 'report';
+            const markerField = document.getElementById('report-marker-id');
+            const markerId = markerField.value;
+            const bot = document.getElementById('bot-field');
+            const modalId = type + '-modal';
+
+            if (!isReport && bot.value) {
+                bot.value = '';
+                textarea.value = '';
+                closeModal(modalId);
+                showToast('Thank you! Your feedback has been sent.', 'success');
+                return;
+            }
+
+            if (isReport && (!markerId || !text)) {
+                showToast('Please enter a reason.', 'error');
+                return;
+            }
+
+            if (!isReport && text.length < 5) {
+                showToast('Please enter at least 5 characters.', 'error');
+                return;
+            }
+
+            const label = btn.innerHTML;
             btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
 
             try {
-                const { error } = await supabaseClient
-                    .from('marker_reports')
-                    .insert([{ 
-                        marker_id: markerId, 
-                        reason: reason, 
-                        reported_by: myUserId 
-                    }]);
+                const { error } = isReport
+                    ? await supabaseClient.from('marker_reports').insert([{
+                        marker_id: markerId, reason: text, reported_by: myUserId
+                    }])
+                    : await supabaseClient.from('feedback').insert([{ message: text }]);
 
                 if (error) throw error;
 
-                showToast('Report sent successfully. Thank you for keeping the map safe!', 'success');
-                closeModal('report-modal');
-                map.closePopup();
-                
-            } catch (err) {
-                console.error("Report error:", err);
-                showToast('Failed to send report. Please try again.', 'error');
+                showToast(isReport
+                    ? 'Report sent successfully. Thank you for keeping the map safe!'
+                    : 'Thank you! Your feedback has been sent.', 'success');
+
+                if (isReport && markerField.value !== markerId) return;
+                if (textarea.value !== original) return;
+
+                textarea.value = '';
+                const modal = document.getElementById(modalId);
+                if (modal.classList.contains('opacity-0')) return;
+
+                closeModal(modalId);
+                if (isReport) map.closePopup();
+            } catch (error) {
+                console.error('Submission failed:', error);
+                showToast('Failed to send ' + type + '. Please try again.', 'error');
             } finally {
-                btn.innerHTML = originalBtnHTML;
+                btn.innerHTML = label;
                 btn.disabled = false;
             }
         }
@@ -1294,13 +1613,19 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             if (!confirm('Are you sure you want to delete this memory?')) return;
 
             try {
-                const { error } = await supabaseClient
+                const { data, error } = await supabaseClient
                     .from('love_markers')
                     .delete()
                     .eq('id', markerId)
-                    .eq('user_id', myUserId); 
+                    .eq('user_id', myUserId)
+                    .select('id');
 
                 if (error) throw error;
+
+                if (!data || data.length === 0) {
+                    showToast('Memory not found or already deleted.', 'error');
+                    return;
+                }
 
                 showToast('Memory deleted successfully!', 'success');
                 
@@ -1334,6 +1659,19 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             if (palette) {
                 const isHidden = palette.style.display === 'none';
                 palette.style.display = isHidden ? 'flex' : 'none';
+
+                if (isHidden) {
+                    const content = palette.closest('.leaflet-popup-scrolled');
+
+                    if (content) {
+                        const top = palette.getBoundingClientRect().top;
+                        const limit = content.getBoundingClientRect().top + 40;
+
+                        if (top < limit) {
+                            content.scrollTop -= limit - top;
+                        }
+                    }
+                }
             }
         }
 
@@ -1341,10 +1679,17 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             let activeHtml = '';
             let paletteHtml = '';
             
+            const counts = new Map();
+            let myReaction = null;
+
+            for (const item of reactionsArray) {
+                counts.set(item.reaction, (counts.get(item.reaction) || 0) + 1);
+                if (item.user_id === myUserId) myReaction = item.reaction;
+            }
+
             AVAILABLE_REACTIONS.forEach(emoji => {
-                const count = reactionsArray.filter(r => r.reaction === emoji).length;
-                const myReaction = reactionsArray.find(r => r.user_id === myUserId && r.reaction === emoji);
-                const isActiveClass = myReaction ? 'active' : '';
+                const count = counts.get(emoji) || 0;
+                const isActiveClass = myReaction === emoji ? 'active' : '';
                 
                 if (count > 0) {
                     activeHtml += `
@@ -1367,15 +1712,15 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             });
             
                 const addBtnHtml = `
-                    <div class="relative inline-block reaction-wrapper">
+                    <div class="inline-block reaction-wrapper">
                         
                         <button type="button" onclick="toggleReactionPalette(event, '${markerId}')" 
                             class="reaction-btn border-dashed border-gray-500 hover:border-gray-400 text-gray-400 hover:text-white" title="Add reaction">
                             <i class="fa-regular fa-face-smile"></i><span class="text-xs ml-1">+</span>
                         </button>
                         
-                        <div id="palette-${markerId}" style="display: none;" class="absolute bottom-full left-0 mb-2 p-2 bg-gray-900 rounded-xl border border-gray-700 shadow-2xl z-50">
-                            <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: max-content;">
+                        <div id="palette-${markerId}" style="display: none;" class="reaction-palette absolute bottom-full mb-2 p-2 bg-gray-900 rounded-xl border border-gray-700 shadow-2xl z-50">
+                            <div class="reaction-palette-grid">
                                 ${paletteHtml}
                             </div>
                         </div>
@@ -1391,7 +1736,10 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                 event.stopPropagation();
             }
             if (isReacting) return;
-            if (!supabaseClient) return;
+            if (!supabaseClient || !myUserId) {
+                showToast('No active session. Reload the page to react.', 'error');
+                return;
+            }
 
             isReacting = true;
             
@@ -1413,7 +1761,9 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                         const { error } = await supabaseClient
                             .from('marker_reactions')
                             .delete()
-                            .eq('id', existingReaction.id);
+                            .eq('id', existingReaction.id)
+                            .select('id')
+                            .single();
                         
                         if (error) throw error;
                         
@@ -1422,7 +1772,9 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                         const { error } = await supabaseClient
                             .from('marker_reactions')
                             .update({ reaction: emoji })
-                            .eq('id', existingReaction.id);
+                            .eq('id', existingReaction.id)
+                            .select('id')
+                            .single();
 
                         if (error) throw error;
 
@@ -1441,25 +1793,17 @@ document.getElementById('marker-form').addEventListener('reset', () => {
                 }
 
                 const container = document.getElementById(`reactions-container-${markerId}`);
-                    if (container) {
-                        container.innerHTML = generateReactionsHTML(markerId, marker.reactions);
-                        
-                        const currentMarker = markerInstances[markerId];
-                        if (currentMarker && currentMarker.getPopup()) {
-                            const popupElement = currentMarker.getPopup().getElement();
-                            if (popupElement) {
-                                const contentNode = popupElement.querySelector('.leaflet-popup-content');
-                                if (contentNode) {
-                                    currentMarker.getPopup()._content = contentNode.innerHTML;
-                                }
-                            }
-                        }
-                    }
+
+                if (container) {
+                    container.innerHTML = generateReactionsHTML(
+                        markerId,
+                        marker.reactions
+                    );
+                }
 
             } catch (err) {
                 console.error("Reaction error:", err);
                 showToast('Failed to update reaction.', 'error');
-                buttons.forEach(btn => btn.disabled = false);
             } finally {
                 isReacting = false;
                 const buttons = document.querySelectorAll(`.reaction-btn-${markerId}`);
@@ -1480,16 +1824,16 @@ document.getElementById('marker-form').addEventListener('reset', () => {
             }
         }
 
-        function shareMarker(markerId) {
-            const url = new URL(window.location.href);
+        async function shareMarker(markerId) {
+            const url = new URL(location.pathname, location.origin);
             url.searchParams.set('marker', markerId);
-            
-            navigator.clipboard.writeText(url.toString()).then(() => {
+
+            try {
+                await navigator.clipboard.writeText(url.href);
                 showToast('Link copied to clipboard!', 'success');
-            }).catch(err => {
-                console.error('Failed to copy: ', err);
-                showToast('Failed to copy link', 'error');
-            });
+            } catch {
+                window.prompt('Copy this link:', url.href);
+            }
         }
         document.addEventListener('click', function(event) {
             if (event.target.closest('.leaflet-container') && !event.target.closest('.leaflet-popup')) {
