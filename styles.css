@@ -178,7 +178,8 @@
         .leaflet-control-geocoder-alternatives {
             background-color: #1f2937 !important;
             border-top: 1px solid #374151 !important;
-            max-height: 250px !important;
+            max-height: min(250px, calc(100dvh - 170px)) !important;
+            overscroll-behavior: contain;
             overflow-y: auto !important;
             border-radius: 0 0 8px 8px !important;
             box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5) !important;
@@ -495,23 +496,77 @@
         body.light-theme .custom-filter-button.active {
             color: #e11d48;
         }
-        .marker-cluster-small,
-        .marker-cluster-medium,
-        .marker-cluster-large {
-            background-color: rgba(244, 63, 94, 0.25); 
-        }
-        
-        .marker-cluster-small div,
-        .marker-cluster-medium div,
-        .marker-cluster-large div {
-            background-color: #be123c; 
-            color: white;
-            font-weight: bold;
-            font-family: inherit;
-            border: 2px solid rgba(255, 255, 255, 0.85);
-            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+        .filter-panel input[type="checkbox"] {
+            accent-color: #e11d48;
         }
 
+        @media (max-height: 570px) {
+            .filter-panel {
+                max-height: calc(100dvh - 230px);
+            }
+        }
+
+        @media (max-height: 570px) and (min-width: 420px) {
+            .filter-panel {
+                top: -54px;
+                left: 46px;
+                max-height: calc(100dvh - 138px);
+            }
+        }
+
+        .filter-close {
+            width: 32px;
+            height: 32px;
+        }
+
+        .filter-mode:not([hidden]) {
+            grid-column: 1 / -1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            min-height: 36px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .filter-mode input {
+            appearance: none;
+            width: 36px;
+            height: 20px;
+            border-radius: 12px;
+            background: #64748b;
+            padding: 3px;
+            cursor: pointer;
+        }
+
+        .filter-mode input::before {
+            content: "";
+            display: block;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: white;
+            transition: transform 0.15s ease;
+        }
+
+        .filter-mode input:checked {
+            background: #e11d48;
+        }
+
+        .filter-mode input:checked::before {
+            transform: translateX(16px);
+        }
+
+        @media (forced-colors: active) {
+            .filter-mode input {
+                appearance: auto;
+            }
+            .filter-mode input::before {
+                display: none;
+            }
+        }
+        
         .memory-popup-content {
             width: min(260px, calc(100vw - 80px));
             box-sizing: border-box;
@@ -592,5 +647,25 @@
             .reaction-palette-grid button {
                 height: 28px;
                 padding: 0;
+            }
+        }
+
+        .leaflet-control-geocoder input::-webkit-search-cancel-button {
+            appearance: none;
+        }
+
+        #map .leaflet-control-geocoder-alternatives li {
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+
+        @media (forced-colors: none) {
+            #map .leaflet-control-geocoder :focus-visible,
+            #map .leaflet-control-geocoder-selected {
+                outline: none;
+            }
+
+            #map .leaflet-control-geocoder:focus-within .leaflet-control-geocoder-icon::before {
+                background-color: #f43f5e !important;
             }
         }

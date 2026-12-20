@@ -33,7 +33,7 @@
 
     <meta property="og:image" content="https://lovemap.it.com/preview.jpg">
 
-    <script defer src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="./tailwind.min.css?v=1">
     <link rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
@@ -44,7 +44,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin=""></script>
     <script defer src="./map-lib/Control.Geocoder.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
     <style>
     #map { height: calc(100dvh - 64px); z-index: 1; }
     #map-load-status {
@@ -55,7 +55,7 @@
     </style>
     <link rel="stylesheet" href="./map-lib/MarkerCluster.css" />
     <link rel="stylesheet" href="./map-lib/MarkerCluster.Default.css" />
-    <link rel="stylesheet" href="./styles.css?v=5">
+    <link rel="stylesheet" href="./styles.css?v=6">
     
     <script defer src="./map-lib/leaflet.markercluster.js"></script>
 
@@ -251,7 +251,7 @@
 })();
 </script>
 
-        <div id="add-marker-panel" class="absolute top-4 right-4 z-[1000] w-[calc(100%-2rem)] sm:w-96 max-h-[calc(100dvh-100px)] overflow-y-auto custom-scrollbar bg-gray-800/95 backdrop-blur-md p-4 sm:p-6 rounded-2xl border border-gray-700 shadow-2xl transition-all duration-300 transform translate-x-[120%] pointer-events-auto">
+        <div id="add-marker-panel" inert class="absolute top-4 right-4 z-[1000] w-[calc(100%-2rem)] sm:w-96 max-h-[calc(100dvh-100px)] overflow-y-auto custom-scrollbar bg-gray-800/95 backdrop-blur-md p-4 sm:p-6 rounded-2xl border border-gray-700 shadow-2xl transition-all duration-300 transform translate-x-[120%] pointer-events-auto">
             <div class="flex items-center justify-between mb-4 border-b border-gray-700 pb-3">
                 <h3 class="text-lg font-bold text-rose-400 flex items-center gap-2">
                     <i class="fa-solid fa-location-dot"></i> Add a Memory
@@ -498,7 +498,7 @@
         </div>
     </div>
 
-    <script defer src="./app.js?v=6"
+    <script defer src="./app.js?v=7"
         onerror="document.getElementById('map-load-text').textContent='The main features could not be loaded. Please refresh the page to try again.'"></script>
 </body>
 </html>

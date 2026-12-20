@@ -141,6 +141,8 @@
             (async function locateUserSilently() {
                 const urlParams = new URLSearchParams(window.location.search);
                 if (urlParams.get('marker')) return; 
+                let userMoved = false;
+                map.once('movestart click popupopen', () => { userMoved = true; });
 
                 const providers = [
                     async () => {
@@ -177,6 +179,7 @@
                     try {
                         const coords = await getCoords();
                         if (coords) {
+                            if (userMoved) return;
                             map.setView(coords, 12, { animate: false });
                             return;
                         }
@@ -188,9 +191,41 @@
 
             if (L.Control && L.Control.geocoder) {
                 const photon = L.Control.Geocoder.photon();
+                let searchTarget = null;
 
-                const searchPlaces = (query, { signal } = {}) => {
-                    return photon.geocode(query, { signal });
+                function clearSearchTarget() {
+                    searchTarget?.remove();
+                    searchTarget = null;
+                }
+
+                map.on('click popupopen', clearSearchTarget);
+
+                const searchPlaces = async (query, { signal } = {}) => {
+                    const results = await photon.geocode(query, { signal });
+                    const text = query.trim().toLowerCase();
+                    const priority = result => {
+                        const p = result.properties || {};
+                        return p.type === 'city' && p.name?.toLowerCase() === text ? 1 : 0;
+                    };
+
+                    const seen = new Set();
+                    const places = [];
+
+                    for (const result of results.sort((a, b) => priority(b) - priority(a))) {
+                        const p = result.properties || {};
+                        const address = [p.street, p.housenumber].filter(Boolean).join(' ');
+                        const parts = [p.name, address, p.city, p.state, p.country];
+                        const name = [...new Set(parts.filter(Boolean))].join(', ') || result.name;
+                        if (!name) continue;
+
+                        const area = ['city', 'district', 'county', 'state'].includes(p.type);
+                        const key = area ? name.toLowerCase() : name + '|' + result.center.toString();
+                        if (seen.has(key)) continue;
+                        seen.add(key);
+                        places.push({ ...result, name });
+                        if (places.length === 5) break;
+                    }
+                    return places;
                 };
 
                 const geocoder = L.Control.geocoder({
@@ -211,16 +246,27 @@
 
                     if (!result || !result.center) return;
 
-                    if (result.bbox && result.bbox.isValid()) {
-                        map.flyToBounds(result.bbox, {
-                            duration: 1.5,
-                            easeLinearity: 0.25,
-                            maxZoom: 17
-                        });
+                    clearSearchTarget();
+                    map.closePopup();
+                    const p = result.properties || {};
+                    const point = p.type === 'house' || p.housenumber ||
+                        ['building', 'amenity', 'shop', 'tourism', 'office'].includes(p.osm_key);
+                    const bounds = result.bbox;
+
+                    if (point) {
+                        map.flyTo(result.center, 18, { duration: 1.2 });
+                        searchTarget = L.circleMarker(result.center, {
+                            radius: 11,
+                            color: '#0284c7',
+                            weight: 4,
+                            fillColor: '#7dd3fc',
+                            fillOpacity: 0.45,
+                            interactive: false
+                        }).addTo(map);
+                    } else if (bounds?.isValid() && !bounds.getNorthEast().equals(bounds.getSouthWest())) {
+                        map.flyToBounds(bounds, { duration: 1.2, padding: [24, 24], maxZoom: 15 });
                     } else {
-                        map.flyTo(result.center, 14, {
-                            duration: 1.5
-                        });
+                        map.flyTo(result.center, p.type === 'city' ? 12 : 15, { duration: 1.2 });
                     }
 
                     const name = String(result.name || 'Location')
@@ -235,6 +281,7 @@
                 .addTo(map);
 
                 const geocoderContainer = geocoder.getContainer();
+                L.DomEvent.disableScrollPropagation(geocoderContainer);
                 const input = geocoderContainer.querySelector('input');
 
                 const form = geocoderContainer.querySelector(
@@ -252,7 +299,10 @@
                     form.appendChild(clearBtn);
 
                     input.addEventListener('input', () => {
-                        if (!input.value) geocoder._lastGeocode = '';
+                        if (!input.value) {
+                            geocoder._lastGeocode = '';
+                            clearSearchTarget();
+                        }
 
                         clearBtn.style.display = input.value.length
                             ? 'block'
@@ -285,16 +335,27 @@
                 onAdd: function (map) {
                     const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control custom-filter-control relative');
                     
-                    const btn = L.DomUtil.create('div', 'custom-filter-button', container);
+                    const btn = L.DomUtil.create('button', 'custom-filter-button', container);
+                    btn.type = 'button';
                     btn.innerHTML = '<i class="fa-solid fa-filter text-lg"></i>';
-                    btn.title = "Filter Markers";
+                    btn.title = 'Filter Markers';
+                    btn.setAttribute('aria-label', 'Filter markers');
 
                     const panel = L.DomUtil.create('div', 'filter-panel hidden custom-scrollbar text-sm', container);
+                    panel.id = 'map-filters';
+                    btn.setAttribute('aria-controls', panel.id);
+                    btn.setAttribute('aria-expanded', 'false');
                     
                     L.DomEvent.disableClickPropagation(container);
                     L.DomEvent.disableScrollPropagation(container);
 
                     panel.innerHTML = `
+                        <div class="flex items-center justify-between mb-3">
+                            <strong>Filters</strong>
+                            <button type="button" class="filter-close text-gray-400" aria-label="Close filters">
+                                <i class="fa-solid fa-xmark text-lg"></i>
+                            </button>
+                        </div>
                         <div class="mb-4">
                             <div class="flex justify-between items-center mb-2">
                                 <h4 class="font-bold text-rose-500"><i class="fa-solid fa-location-dot"></i> Places</h4>
@@ -336,9 +397,9 @@
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="adventure" class="filter-atmosphere text-rose-600 rounded"> 🧭 Adventure</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="spontaneous" class="filter-atmosphere text-rose-600 rounded"> ⚡ Spontaneous</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="unusual" class="filter-atmosphere text-rose-600 rounded"> ✨ Unusual</label>
-                                <label hidden class="text-xs cursor-pointer">
-                                    <input type="checkbox" id="all-atmosphere" class="mt-3">
-                                    Match all selected atmosphere tags
+                                <label hidden class="filter-mode">
+                                    <input id="all-atmosphere" type="checkbox" role="switch" aria-label="Match all selected atmosphere tags">
+                                    Match all selected
                                 </label>
                             </div>
                         </div>
@@ -358,22 +419,28 @@
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="face-to-face" class="filter-pose text-rose-600 rounded"> 🫂 Face-to-face</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="experiments" class="filter-pose text-rose-600 rounded"> 🧪 Experiments</label>
                                 <label class="flex items-center gap-1.5 cursor-pointer hover:text-rose-400 transition"><input type="checkbox" value="toys" class="filter-pose text-rose-600 rounded"> 🪄 Toys</label>
-                                <label hidden class="text-xs cursor-pointer">
-                                    <input type="checkbox" id="all-pose" class="mt-3">
-                                    Match all selected poses
+                                <label hidden class="filter-mode">
+                                    <input id="all-pose" type="checkbox" role="switch" aria-label="Match all selected poses">
+                                    Match all selected
                                 </label>
                             </div>
                         </div>
                         <div class="filters-actions mt-4 border-t border-gray-700/50 pt-4">
-                            <button type="button" onclick="clearFilters()" class="w-full bg-gray-800 hover:bg-rose-600 border border-gray-600 hover:border-rose-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md text-sm">
+                            <button type="button" onclick="clearFilters()" class="w-full bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-rose-950/50 transition duration-150 active:scale-95">
                                 Clear filters
                             </button>
                         </div>
                     `;
 
-                    btn.onclick = function () {
-                        panel.classList.toggle('hidden');
-                        btn.classList.toggle('active');
+                    btn.onclick = () => {
+                        const open = !panel.classList.toggle('hidden');
+                        btn.classList.toggle('active', open);
+                        btn.setAttribute('aria-expanded', String(open));
+                    };
+
+                    panel.querySelector('.filter-close').onclick = () => {
+                        closeFilters();
+                        btn.focus({ preventScroll: true });
                     };
 
                     panel.addEventListener('change', applyFilters);
@@ -424,15 +491,7 @@
             const pendingMarkerViews = new Set();
 
             map.on('popupopen', async function(e) {
-                const filterPanel = document.querySelector('.filter-panel');
-
-                    if (filterPanel) {
-                        filterPanel.classList.add('hidden');
-
-                        filterPanel.parentElement
-                            .querySelector('.custom-filter-button')
-                            ?.classList.remove('active');
-                    }
+                closeFilters();
                 const marker = e.popup._source;
                 const data = marker && marker.options.markerData;
                 if (!data || data.id == null || !supabaseClient) return;
@@ -553,6 +612,13 @@
             });
             map.addControl(new HeatmapControl());
             map.addControl(new FilterControl());
+                map.on('resize', () => {
+                    map.eachLayer(layer => {
+                        if (layer instanceof L.Popup && layer.options.className === 'custom-popup') {
+                            layer.update();
+                        }
+                    });
+            });
 
             map.on('zoomend', () => {
                 if (heatLayer && isHeatmapActive) {
@@ -630,19 +696,18 @@
             }
         }
 
+        function closeFilters() {
+            const panel = document.getElementById('map-filters');
+            if (!panel || panel.classList.contains('hidden')) return false;
+            panel.classList.add('hidden');
+            const button = panel.parentElement.querySelector('.custom-filter-button');
+            button.classList.remove('active');
+            button.setAttribute('aria-expanded', 'false');
+            return true;
+        }
+
         function onMapClick(e) {
-            const filterPanel = document.querySelector('.filter-panel');
-
-            if (filterPanel && !filterPanel.classList.contains('hidden')) {
-                filterPanel.classList.add('hidden');
-
-                const filterButton = filterPanel.parentElement
-                    .querySelector('.custom-filter-button');
-
-                filterButton?.classList.remove('active');
-
-                return;
-            }
+            if (closeFilters()) return;
                     const searchInput = document.querySelector(
             '.leaflet-control-geocoder-form input'
         );
@@ -696,6 +761,7 @@
 
         function openAddPanel() {
             const panel = document.getElementById('add-marker-panel');
+            panel.inert = false;
             panel.classList.remove('translate-x-[120%]');
         }
 
@@ -703,6 +769,7 @@
             const panel = document.getElementById('add-marker-panel');
             const form = document.getElementById('marker-form');
 
+            panel.inert = true;
             panel.classList.add('translate-x-[120%]');
 
             if (tempMarker) {
@@ -967,6 +1034,15 @@ async function loadMarkers() {
     }
 
     function renderPopup() {
+        const size = map.getSize();
+        const top = size.x <= 380 ? 72 : 12;
+        const preferred = size.x <= 640
+            ? Math.min(420, Math.floor(window.innerHeight * 0.55))
+            : window.innerHeight - 180;
+
+        const options = marker.getPopup().options;
+        options.maxHeight = Math.max(80, Math.min(preferred, size.y - top - 68));
+        options.autoPanPaddingTopLeft = [12, top];
     if (!Array.isArray(data.reactions)) {
         return marker.options.detailsFailed
             ? 'Could not load this memory. Close it and open it again to retry.'
@@ -1033,12 +1109,8 @@ marker.bindPopup(renderPopup, {
     className: 'custom-popup',
     minWidth: 180,
     maxWidth: 380,
-    maxHeight: window.innerWidth <= 640
-        ? Math.max(140, Math.min(420, Math.floor(window.innerHeight * 0.55)))
-        : Math.max(140, window.innerHeight - 180),
     autoPan: true,
-    autoPanPadding: [12, 12],
-    autoPanPaddingTopLeft: [12, window.innerWidth <= 380 ? 72 : 12]
+    autoPanPadding: [12, 12]
 });
 
     return marker;
