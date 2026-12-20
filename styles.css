@@ -669,3 +669,13 @@
                 background-color: #f43f5e !important;
             }
         }
+
+        #map .leaflet-control-zoom a:focus-visible {
+            outline-offset: -3px;
+        }
+
+        @media (max-width: 380px) {
+            header.px-6 {
+                padding-inline: 12px;
+            }
+        }

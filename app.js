@@ -647,11 +647,12 @@
             map.addControl(new HeatmapControl());
             map.addControl(new FilterControl());
                 map.on('resize', () => {
-                    map.eachLayer(layer => {
-                        if (layer instanceof L.Popup && layer.options.className === 'custom-popup') {
-                            layer.update();
-                        }
-                    });
+                map.eachLayer(layer => {
+                    if (layer instanceof L.Popup && layer.options.className === 'custom-popup') {
+                        map.panInside(layer.getLatLng(), { padding: [12, 12], animate: false });
+                        layer.update();
+                    }
+                });
             });
 
             map.on('zoomend', () => {
